@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+#brand { left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 18px; }
+#brand .tile { width: 84px; height: 84px; border-radius: 24px; }
+#kicker { left: 0; right: 0; text-align: center; }
+#h { left: 50px; right: 50px; font-size: 118px; line-height: .98; }
+#sub { left: 60px; right: 60px; text-align: center; font-size: 40px; font-weight: 700; color: #d8d8d9; }
+.phone { width: 330px; height: 695px; border-radius: 48px; padding: 11px; }
+.phone .scr { border-radius: 38px; } .phone .notch { top: 20px; width: 18px; height: 18px; margin-left: -9px; }
+#p1 { transform: rotate(-7deg); } #p2 { transform: rotate(6deg); }
+#ben { display: grid; gap: 16px; }
+.b { display: flex; align-items: center; gap: 18px; padding: 20px 24px; border-radius: 24px; background: rgba(23,23,29,.94);
+  border: 1.5px solid rgba(231,255,0,.3); font-size: 33px; font-weight: 800; line-height: 1.2; }
+.b span { flex: none; font-size: 40px; } .b em { font-style: normal; color: #e7ff00; }
+#req { left: 60px; right: 60px; font-size: 27px; color: #c9c9ce; line-height: 1.4; text-align: center; font-weight: 600; }
+#cta { left: 0; right: 0; text-align: center; }
+.btn { display: inline-block; padding: 24px 46px; border-radius: 999px; background: #dcf302; color: #000; font-size: 42px; font-weight: 900;
+  box-shadow: 0 0 50px rgba(220,243,2,.45); }
+#url { left: 0; right: 0; text-align: center; font-size: 28px; font-weight: 700; color: #e7ff00; }
+#fine { left: 0; right: 0; text-align: center; }
+/* feed 1080×1350 */
+body.post #brand { top: 44px; } body.post #kicker { top: 146px; }
+body.post #h { top: 214px; font-size: 92px; } body.post #sub { top: 425px; font-size: 36px; }
+body.post .phone { width: 270px; height: 569px; border-radius: 40px; padding: 9px; } body.post .phone .scr { border-radius: 32px; }
+body.post #p1 { left: 40px; top: 520px; } body.post #p2 { left: 290px; top: 540px; }
+body.post #ben { position: absolute; left: 600px; right: 40px; top: 535px; }
+body.post .b { font-size: 31px; padding: 22px 22px; }
+body.post #req { top: 1130px; left: 50px; right: 50px; } body.post #cta { top: 1210px; } body.post .btn { font-size: 38px; padding: 20px 42px; }
+body.post #url { display: none; } body.post #fine { bottom: 10px; }
+/* stories 1080×1920 */
+body.story #brand { top: 200px; } body.story #kicker { top: 306px; }
+body.story #h { top: 376px; font-size: 100px; } body.story #sub { top: 590px; font-size: 38px; }
+body.story .phone { width: 300px; height: 632px; border-radius: 44px; padding: 10px; } body.story .phone .scr { border-radius: 35px; }
+body.story #p1 { left: 200px; top: 680px; } body.story #p2 { left: 560px; top: 690px; }
+body.story #ben { position: absolute; left: 90px; right: 90px; top: 1345px; gap: 14px; }
+body.story .b { font-size: 31px; padding: 16px 22px; }
+body.story #req { top: 1655px; left: 80px; right: 80px; } body.story #cta { top: 1750px; } body.story .btn { font-size: 38px; padding: 20px 40px; }
+body.story #url { display: none; } body.story #fine { bottom: 30px; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div>
+<div id="brand" class="abs"><div class="tile"><img src="logo.svg"></div><div class="word" style="font-size:58px;letter-spacing:.06em">VAIRO</div></div>
+<div id="kicker" class="abs"><span class="tag" style="font-size:30px">📢 Assis Chateaubriand – PR</span></div>
+<div id="h" class="abs h1" style="white-space:nowrap">A VAIRO precisa de<br><span class="hl">mototaxistas</span></div>
+<div id="sub" class="abs">Seja parceiro e receba corridas pelo app</div>
+<div class="phone abs" id="p1"><div class="notch"></div><div class="scr"><img src="m02_chamada.png"></div></div>
+<div class="phone abs" id="p2"><div class="notch"></div><div class="scr"><img src="m04_carteira.png"></div></div>
+<div id="ben">
+  <div class="b"><span>💰</span><div>Você fica com <em>85%</em> de cada corrida</div></div>
+  <div class="b"><span>💸</span><div>Saque por <em>Pix</em> a cada 48 h</div></div>
+  <div class="b"><span>🕐</span><div>Você escolhe <em>quando</em> fica online</div></div>
+</div>
+<div id="req" class="abs"><b style="color:#fff">Requisitos:</b> 21 anos ou mais · CNH categoria A com EAR há pelo menos 2 anos · CRLV da moto em dia</div>
+<div id="cta" class="abs"><span class="btn">Cadastre-se: link na bio</span></div>
+<div id="url" class="abs">assis-mototaxi.fly.dev/motorista · dúvidas: (44) 98828-5423</div>
+<div id="fine" class="abs fine" style="font-size:20px">Telas reais do app · dados de demonstração · parceria autônoma, sem vínculo de emprego</div>
+</div><script>document.body.className = new URLSearchParams(location.search).get('f') || 'post';</script></body></html>
