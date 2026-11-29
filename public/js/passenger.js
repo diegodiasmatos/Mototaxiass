@@ -920,7 +920,7 @@ function renderQuotes(r) {
 
   const DESC = {
     economica: 'Para o dia a dia, o menor preço',
-    prioridade: 'Despacho com prioridade, chega mais rápido',
+    prioridade: 'Corrida com prioridade, chega mais rápido',
   };
   const ICON = { economica: '🛵', prioridade: '⚡' };
   $('#quote-cards').innerHTML = S.quotes.map(q => `
