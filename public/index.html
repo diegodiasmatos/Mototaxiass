@@ -160,9 +160,13 @@
   <!-- ============ PERFIL ============ -->
   <section class="screen" id="screen-profile" hidden>
     <div class="card">
-      <div class="driver-card mb">
-        <div class="avatar" id="profile-avatar"></div>
-        <div><div style="font-weight:800" id="profile-name"></div><div class="muted small" id="profile-email"></div></div>
+      <div class="profile-head mb" id="profile-photo">
+        <button type="button" class="avatar-edit" data-photo-open aria-label="Alterar foto de perfil">
+          <div class="avatar lg" id="profile-avatar" data-photo-avatar></div><span class="cam-badge" aria-hidden="true">📷</span>
+        </button>
+        <div class="ph-main"><div style="font-weight:800" id="profile-name"></div><div class="muted small" id="profile-email"></div>
+          <div class="photo-actions"><button type="button" class="link-btn" data-photo-change>Alterar foto</button>
+            <button type="button" class="link-btn danger" data-photo-remove hidden>Remover foto</button></div></div>
       </div>
       <form id="form-profile">
         <div class="field"><label>Nome</label><input class="input" name="name"></div>

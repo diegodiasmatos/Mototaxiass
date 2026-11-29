@@ -14,6 +14,7 @@ import {
   BOARDING_MAX_ATTEMPTS, BOARDING_LOCK_MS,
 } from './rides.ts';
 import { notify, notifyAdmins, sseSend } from './notify.ts';
+import { photoUrl, offerPassenger } from './photos.ts';
 import { driverBalance, getPaymentByRide } from './payments.ts';
 
 // ---------------- armazenamento privado de documentos ----------------
@@ -93,7 +94,7 @@ function activeRideOf(driverId: string): any {
 
 /** Visão da corrida para o mototaxista (sem dados sensíveis do passageiro). */
 function rideViewForDriver(r: any): any {
-  const p = db.prepare('SELECT name, photo FROM users WHERE id = ?').get(r.passenger_id) as any;
+  const p = db.prepare('SELECT name, photo_id FROM users WHERE id = ?').get(r.passenger_id) as any;
   const split = splitCommission(r.price_cents, r.commission_pct);
   return {
     id: r.id, status: r.status, category: r.category,
@@ -115,7 +116,7 @@ function rideViewForDriver(r: any): any {
     boarding_locked_until: r.boarding_locked_until > now() ? r.boarding_locked_until : null,
     paid_upfront: r.payment_method !== 'dinheiro',
     collect_cash_cents: r.payment_method === 'dinheiro' ? r.price_cents : 0,
-    passenger: { name: p?.name?.split(' ')[0] ?? 'Passageiro', photo: p?.photo ?? null },
+    passenger: { name: p?.name?.split(' ')[0] ?? 'Passageiro', photo: photoUrl(p?.photo_id) },
   };
 }
 
@@ -308,6 +309,7 @@ export const driverRoutes: Route[] = [
           origin_lat: r.origin_lat, origin_lng: r.origin_lng,
           distance_m: r.distance_m, price_cents: r.price_cents,
           driver_cents: split.driver_cents, requested_at: r.requested_at,
+          passenger: offerPassenger(r.passenger_id),
           pickup_dist_m: d.last_lat == null ? null
             : Math.round(haversineM(d.last_lat, d.last_lng, r.origin_lat, r.origin_lng)),
         };

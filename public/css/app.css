@@ -971,3 +971,31 @@ details.rules li { margin-bottom: 6px; }
 .cnight { font-size: .72rem; font-weight: 700; color: var(--muted); }
 .chip.night { background: rgba(120, 110, 255, .12); border-color: rgba(160, 150, 255, .45); color: #c8c2ff; }
 :root[data-theme="light"] .chip.night { color: #4b3fd6; }
+
+/* ---------- foto de perfil ---------- */
+.avatar .avatar-default { width: 100%; height: 100%; display: block; }
+.avatar.lg { width: 84px; height: 84px; }
+.avatar.xl { width: 148px; height: 148px; border-width: 3px; box-shadow: 0 0 0 6px var(--accent-soft), 0 12px 32px rgba(0, 0, 0, .35); }
+.avatar-edit { position: relative; flex: none; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.avatar-edit:focus-visible { outline: 3px solid var(--accent-line); outline-offset: 3px; }
+.cam-badge {
+  position: absolute; right: -2px; bottom: -2px; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent); color: var(--accent-ink);
+  border: 3px solid var(--card); font-size: .85rem; box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
+}
+.cam-badge svg { width: 15px; height: 15px; }
+.photo-actions { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.link-btn { background: none; border: 0; padding: 4px 0; font: inherit; font-size: .85rem; font-weight: 700; color: var(--accent-text); cursor: pointer; }
+.link-btn.danger { color: var(--red); }
+.photo-editor { display: grid; justify-items: center; gap: 12px; margin: 6px 0 16px; }
+.photo-err { color: var(--red); background: var(--red-soft); border-radius: 12px; padding: 10px 12px; margin-top: 12px; }
+.btn-ghost-danger { background: transparent; color: var(--red); border: 1.5px solid rgba(255, 93, 98, .45); }
+.btn-spin {
+  display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px;
+  border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite;
+}
+@keyframes btnspin { to { transform: rotate(360deg); } }
+.offer-pax { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.profile-head { display: flex; align-items: center; gap: 16px; }
+.profile-head .ph-main { flex: 1; min-width: 0; }
+@media (max-width: 360px) { .avatar.xl { width: 124px; height: 124px; } .avatar.lg { width: 72px; height: 72px; } }

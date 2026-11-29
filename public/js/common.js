@@ -1674,3 +1674,183 @@ function openDeleteAccount(box) {
     renderAccountCard(box);
   }, { okMsg: 'Pedido registrado. A central vai concluir e avisar.' }).catch(() => { });
 }
+
+/* ---------- foto de perfil (passageiro e mototaxista) ---------- */
+// Avatar padrão da VAIRO: silhueta sobre o fundo escuro com o contorno da marca.
+const DEFAULT_AVATAR_SVG = `<svg class="avatar-default" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+  <defs><linearGradient id="avg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2c18"/><stop offset="1" stop-color="#121216"/></linearGradient></defs>
+  <rect width="64" height="64" fill="url(#avg)"/>
+  <circle cx="32" cy="25" r="11" fill="var(--accent, #dcf302)" opacity=".92"/>
+  <path d="M11 60c2.5-12 11-18.5 21-18.5S50.5 48 53 60z" fill="var(--accent, #dcf302)" opacity=".92"/>
+</svg>`;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** Avatar circular: foto (se houver) ou o avatar padrão; se a foto falhar ao carregar, volta ao padrão. */
+function avatarHtml(photo, name = '', cls = '') {
+  const alt = name ? `Foto de ${escapeHtml(name)}` : 'Foto de perfil';
+  return `<div class="avatar${cls ? ' ' + cls : ''}">${photo
+    ? `<img src="${escapeHtml(photo)}" alt="${alt}" loading="lazy" decoding="async"
+         onerror="this.replaceWith(document.createRange().createContextualFragment(DEFAULT_AVATAR_SVG))">`
+    : DEFAULT_AVATAR_SVG}</div>`;
+}
+/** Só o conteúdo (para um .avatar que já existe na página). */
+function avatarInner(photo, name = '') {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = avatarHtml(photo, name);
+  return tmp.firstElementChild.innerHTML;
+}
+
+/**
+ * Prepara a foto no aparelho: confere o formato, corta no centro em quadrado
+ * e reduz para 640×640 (WebP, ou JPEG onde não houver WebP). Fica leve
+ * (~40–120 KB) e sem os dados de localização que a câmera grava.
+ */
+async function preparePhoto(file, maxMb = 5) {
+  if (!file) throw new Error('Nenhuma imagem escolhida.');
+  const type = (file.type || '').toLowerCase().replace('image/jpg', 'image/jpeg');
+  if (type && !PHOTO_TYPES.includes(type)) throw new Error('Formato não aceito. Envie uma foto JPG, PNG ou WebP.');
+  if (file.size > maxMb * 1024 * 1024) throw new Error(`Foto muito grande. O máximo é ${maxMb} MB.`);
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, fail) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => fail(new Error('Não foi possível abrir essa imagem. Tente outra foto JPG, PNG ou WebP.'));
+      i.src = url;
+    });
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    if (side < 64) throw new Error('Foto muito pequena. Use uma imagem de pelo menos 64×64 pixels.');
+    const out = Math.min(640, side);
+    const c = document.createElement('canvas');
+    c.width = c.height = out;
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+    const toBlob = (t, q) => new Promise(r => c.toBlob(r, t, q));
+    let blob = await toBlob('image/webp', 0.86);
+    if (!blob || blob.type !== 'image/webp') blob = await toBlob('image/jpeg', 0.88);
+    if (!blob) throw new Error('Não foi possível preparar a foto neste aparelho.');
+    return { blob, preview: c.toDataURL(blob.type, 0.8) };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/** Envia a foto preparada. Devolve o novo endereço da foto. */
+async function uploadProfilePhoto(blob) {
+  let r;
+  try {
+    r = await fetch('/api/me/photo', { method: 'PUT', body: blob, credentials: 'same-origin', headers: { 'Content-Type': blob.type } });
+  } catch {
+    throw new Error(navigator.onLine === false
+      ? 'Sem internet no aparelho. Sua foto não foi enviada; tente de novo quando a conexão voltar.'
+      : 'Não foi possível enviar a foto agora. Verifique a conexão e tente de novo.');
+  }
+  let data = {};
+  try { data = await r.json(); } catch { }
+  if (!r.ok) throw new Error(data.error || `Não foi possível salvar a foto (erro ${r.status}).`);
+  return data.photo;
+}
+
+/**
+ * Janela "Foto de perfil": tirar com a câmera, escolher da galeria, ver antes
+ * de salvar, confirmar, trocar e remover (com confirmação).
+ * onChange(novoEndereço | null) é chamado depois que o servidor confirmou.
+ */
+function openPhotoEditor({ photo, name, maxMb = 5, onChange }) {
+  let pending = null;   // { blob, preview }
+  const m = openModal(`
+    <h3>Foto de perfil</h3>
+    <div class="photo-editor">
+      <div class="avatar xl" data-pv>${avatarInner(photo, name)}</div>
+      <p class="muted small center" data-hint>${photo ? 'Esta é a sua foto atual.' : 'Você ainda não tem foto. Use uma foto nítida do rosto.'}</p>
+    </div>
+    <div data-pick>
+      <button class="btn btn-primary" type="button" data-cam>📷 Tirar foto</button>
+      <button class="btn btn-outline mt" type="button" data-gal>🖼️ Escolher da galeria</button>
+      ${photo ? '<button class="btn btn-ghost-danger mt" type="button" data-del>Remover foto</button>' : ''}
+    </div>
+    <div data-confirm hidden>
+      <button class="btn btn-green" type="button" data-save>Salvar foto</button>
+      <button class="btn btn-outline mt" type="button" data-other>Escolher outra</button>
+    </div>
+    <p class="photo-err small" data-err role="alert" hidden></p>
+    <p class="muted small center mt">JPG, PNG ou WebP, até ${maxMb} MB. A foto aparece para quem
+      divide a corrida com você, para vocês se reconhecerem no embarque.</p>
+    <input type="file" accept="image/jpeg,image/png,image/webp" capture="user" data-in-cam hidden>
+    <input type="file" accept="image/jpeg,image/png,image/webp" data-in-gal hidden>`);
+  const $m = sel => m.querySelector(sel);
+  const err = msg => { const e = $m('[data-err]'); e.hidden = !msg; e.textContent = msg || ''; };
+  const busy = (btn, on, label) => { btn.disabled = on; if (label) btn.innerHTML = on ? `<span class="btn-spin"></span> ${label}` : btn.dataset.label; };
+  $m('[data-cam]').onclick = () => $m('[data-in-cam]').click();
+  $m('[data-gal]').onclick = () => $m('[data-in-gal]').click();
+  $m('[data-other]').onclick = () => $m('[data-in-gal]').click();
+  for (const inp of [$m('[data-in-cam]'), $m('[data-in-gal]')]) {
+    inp.onchange = async () => {
+      const f = inp.files?.[0];
+      inp.value = '';
+      if (!f) return;
+      err('');
+      try {
+        pending = await preparePhoto(f, maxMb);
+        $m('[data-pv]').innerHTML = `<img src="${pending.preview}" alt="Prévia da nova foto">`;
+        $m('[data-hint]').textContent = 'Prévia: é assim que sua foto vai aparecer.';
+        $m('[data-pick]').hidden = true; $m('[data-confirm]').hidden = false;
+      } catch (e) { pending = null; err(e.message); }
+    };
+  }
+  const save = $m('[data-save]'); save.dataset.label = save.innerHTML;
+  save.onclick = async () => {
+    if (!pending) return;
+    err(''); busy(save, true, 'Enviando…');
+    try {
+      const url = await uploadProfilePhoto(pending.blob);
+      onChange?.(url);
+      toast('Foto de perfil atualizada!', 'ok');
+      m.close();
+    } catch (e) { err(e.message); busy(save, false, 'x'); }
+  };
+  const del = $m('[data-del]');
+  if (del) {
+    del.dataset.label = del.innerHTML;
+    del.onclick = async () => {
+      const ok = await confirmModal('Remover foto?', 'Sua foto sai do perfil e das próximas corridas. No lugar aparece o avatar padrão da VAIRO.', 'Remover foto', true);
+      if (!ok) return;
+      err(''); busy(del, true, 'Removendo…');
+      try {
+        await api('/api/me/photo', { method: 'DELETE' });
+        onChange?.(null);
+        toast('Foto removida.', 'ok');
+        m.close();
+      } catch (e) { err(e.message); busy(del, false, 'x'); }
+    };
+  }
+  return m;
+}
+
+/** Liga o avatar do perfil (com o ícone de câmera) e os botões "Alterar foto" / "Remover foto". */
+function bindProfilePhoto({ root, getUser, maxMb, onChange }) {
+  const paint = () => {
+    const u = getUser();
+    if (!u) return;
+    $('[data-photo-avatar]', root).innerHTML = avatarInner(u.photo, u.name);
+    $('[data-photo-change]', root).textContent = u.photo ? 'Alterar foto' : 'Adicionar foto';
+    $('[data-photo-remove]', root).hidden = !u.photo;
+  };
+  const open = () => {
+    const u = getUser();
+    openPhotoEditor({ photo: u.photo, name: u.name, maxMb: maxMb(), onChange: url => { u.photo = url; paint(); onChange?.(url); } });
+  };
+  $('[data-photo-open]', root).onclick = open;
+  $('[data-photo-change]', root).onclick = open;
+  $('[data-photo-remove]', root).onclick = async () => {
+    const u = getUser();
+    const ok = await confirmModal('Remover foto?', 'Sua foto sai do perfil e das próximas corridas. No lugar aparece o avatar padrão da VAIRO.', 'Remover foto', true);
+    if (!ok) return;
+    try {
+      await api('/api/me/photo', { method: 'DELETE' });
+      u.photo = null; paint(); onChange?.(null);
+      toast('Foto removida.', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  paint();
+  return paint;
+}
