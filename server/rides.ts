@@ -167,7 +167,6 @@ export function rideViewForPassenger(r: any): any {
     origin: { text: r.origin_text, lat: r.origin_lat, lng: r.origin_lng },
     dest: { text: r.dest_text, lat: r.dest_lat, lng: r.dest_lng },
     distance_m: r.distance_m, duration_s: r.duration_s, price_cents: r.price_cents,
-    base_price_cents: r.base_price_cents ?? r.price_cents, night_pct: r.night_pct || 0, night_cents: r.night_cents || 0,
     payment_method: r.payment_method, payment_status: r.payment_status,
     payment: paymentView(getPaymentByRide(r.id)),
     route_geojson: r.route_geojson ? JSON.parse(r.route_geojson) : null,
@@ -197,7 +196,6 @@ export function dispatchRide(ride: any): number {
     origin_text: ride.origin_text, dest_text: ride.dest_text,
     origin_lat: ride.origin_lat, origin_lng: ride.origin_lng,
     distance_m: ride.distance_m, price_cents: ride.price_cents,
-    night_pct: ride.night_pct || 0, night_cents: ride.night_cents || 0,
     payment_method: ride.payment_method,
     driver_cents: split.driver_cents,
     requested_at: ride.requested_at,
@@ -535,8 +533,6 @@ export const rideRoutes: Route[] = [
     json(res, 200, {
       fares: allFares(),
       commission_pct: getSettingNum('commission_pct'),
-      // tarifa noturna vigente (para o passageiro saber antes de pedir)
-      night: (() => { const n = nightRule(); return { enabled: n.enabled && n.pct > 0, pct: n.pct, start: n.start, end: n.end, active_now: isNight(now(), n) }; })(),
       payment_methods: availableMethods(),
       test_mode: isTestMode() && !testPaymentsBlocked(),
       provider: providerName(),
@@ -623,7 +619,6 @@ export const rideRoutes: Route[] = [
     const ttl = getSettingNum('quote_ttl_min') * 60_000;
     const t = now();                       // relógio do servidor (nunca o do aparelho)
     const rule = nightRule();
-    const night = isNight(t, rule);
     const quotes = allFares().map(fare => {
       // preço normal pela tarifa + adicional noturno, se for a faixa
       const p = priceAt(computePriceCents(fare, rt.distance_m), t, rule);
@@ -641,9 +636,9 @@ export const rideRoutes: Route[] = [
           rt.provider, rt.mode, t, t + ttl,
           p.base_price_cents, p.night_pct, p.night_cents);
       return {
+        // o passageiro vê só o preço final; a decomposição fica na central
         id: qid, category: fare.category, label: fare.label,
-        price_cents: p.price_cents, base_price_cents: p.base_price_cents,
-        night_pct: p.night_pct, night_cents: p.night_cents,
+        price_cents: p.price_cents,
         distance_m: rt.distance_m, duration_s: rt.duration_s,
         expires_at: t + ttl,
       };
@@ -657,7 +652,6 @@ export const rideRoutes: Route[] = [
       online_drivers: eligibleDrivers(origin.lat, origin.lng).length,
       payment_methods: availableMethods(),
       test_mode: isTestMode() && !testPaymentsBlocked(),
-      night: { active: night, pct: night ? rule.pct : 0, start: rule.start, end: rule.end },
     });
   }),
 
@@ -706,9 +700,7 @@ export const rideRoutes: Route[] = [
     const pctNow = isNight(now(), rule) ? rule.pct : 0;
     if (pctNow !== (q.night_pct || 0)) {
       json(res, 409, {
-        error: pctNow > 0
-          ? `A tarifa noturna (+${pctNow}%) começou. Confira o novo preço antes de confirmar.`
-          : 'A tarifa noturna terminou. Confira o novo preço antes de confirmar.',
+        error: 'O preço desta corrida mudou. Confira o novo valor antes de confirmar.',
         code: 'tarifa_mudou',
       });
       return;

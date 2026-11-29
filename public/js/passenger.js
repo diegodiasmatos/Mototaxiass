@@ -700,12 +700,10 @@ async function previewRoute() {
     if (_previewLine) S.maps.home.fitBounds(_previewLine.getBounds(), { padding: [40, 40] });
     box.innerHTML = r.route.estimated
       ? `<span class="chip soft">≈ ${fmt.dist(q.distance_m)} · ~${fmt.dur(q.duration_s)}</span>
-         <span class="warn">⚠️ Serviço de rotas indisponível agora: distância estimada.</span>
-         ${r.night?.active ? `<span class="chip night">🌙 Tarifa noturna (+${r.night.pct}%)</span>` : ''}`
+         <span class="warn">⚠️ Serviço de rotas indisponível agora: distância estimada.</span>`
       : `<span class="chip yellow">🛣️ ${fmt.dist(q.distance_m)} por ruas</span>
          <span class="chip soft">⏱️ ~${fmt.dur(q.duration_s)}</span>
-         <span class="chip soft">a partir de ${fmt.money(Math.min(...r.quotes.map(x => x.price_cents)))}</span>
-         ${r.night?.active ? `<span class="chip night">🌙 Tarifa noturna (+${r.night.pct}%)</span>` : ''}`;
+         <span class="chip soft">a partir de ${fmt.money(Math.min(...r.quotes.map(x => x.price_cents)))}</span>`;
   } catch (e) {
     if (seq !== _previewSeq) return;
     box.innerHTML = `<span class="warn">⚠️ Não foi possível calcular o trajeto agora (${escapeHtml(e.message)}).</span>`;
@@ -925,9 +923,6 @@ function renderQuotes(r) {
     prioridade: 'Despacho com prioridade, chega mais rápido',
   };
   const ICON = { economica: '🛵', prioridade: '⚡' };
-  // tarifa noturna: aviso e decomposição do valor (nada escondido do passageiro)
-  S.night = r.night || null;
-  renderNightBox();
   $('#quote-cards').innerHTML = S.quotes.map(q => `
     <button class="cat-card" data-id="${q.id}">
       <span class="cico">${ICON[q.category] || '🏍️'}</span>
@@ -935,13 +930,12 @@ function renderQuotes(r) {
         <span class="cname">${escapeHtml(q.label)}</span><br>
         <span class="cdesc">${DESC[q.category] || ''}</span>
       </span>
-      <span class="cprice">${fmt.money(q.price_cents)}${q.night_cents ? `<br><span class="cnight">${fmt.money(q.base_price_cents)} + ${fmt.money(q.night_cents)} 🌙</span>` : ''}</span>
+      <span class="cprice">${fmt.money(q.price_cents)}</span>
     </button>`).join('');
   $$('#quote-cards .cat-card').forEach(c => c.onclick = () => {
     $$('#quote-cards .cat-card').forEach(x => x.classList.remove('selected'));
     c.classList.add('selected');
     S.selectedQuote = S.quotes.find(q => q.id === c.dataset.id);
-    renderNightBox();
     updateRequestButton();
   });
 
@@ -987,20 +981,6 @@ function renderQuotes(r) {
   }, 60);
 }
 
-/** "Tarifa noturna aplicada (+60%)": valor da corrida, adicional e total da categoria escolhida. */
-function renderNightBox() {
-  const box = $('#night-box');
-  if (!box) return;
-  const q = S.selectedQuote || S.quotes?.[0];
-  if (!q || !q.night_cents) { box.hidden = true; return; }
-  box.hidden = false;
-  box.innerHTML = `<div class="night-title">🌙 Tarifa noturna aplicada (+${q.night_pct}%)</div>
-    <div class="night-row"><span>Valor da corrida${S.selectedQuote ? '' : ` (${escapeHtml(q.label)})`}</span><b>${fmt.money(q.base_price_cents)}</b></div>
-    <div class="night-row"><span>Adicional noturno (${q.night_pct}%)</span><b>${fmt.money(q.night_cents)}</b></div>
-    <div class="night-row total"><span>Total</span><b>${fmt.money(q.price_cents)}</b></div>
-    ${S.night ? `<p class="muted small">Vale para corridas pedidas das ${S.night.start} às ${S.night.end}.</p>` : ''}`;
-}
-
 function updateRequestButton() {
   const btn = $('#btn-request');
   btn.disabled = !S.selectedQuote || !S.payment;
@@ -1023,7 +1003,7 @@ async function requestRide(btn) {
     showScreen('screen-ride');
   }).catch(async e => {
     if (e.code === 'tarifa_mudou') {
-      // o horário da tarifa noturna virou: mostra o preço novo antes de confirmar
+      // o preço mudou (faixa de horário virou): mostra o valor novo antes de confirmar
       try {
         const r = await api('/api/quotes', { method: 'POST', body: { origin: S.origin, dest: S.dest } });
         S.quotes = r.quotes; S.quoteRoute = r.route; S.selectedQuote = null; S.preview = null;
@@ -1132,7 +1112,6 @@ function renderRide() {
       <span class="chip soft">${PAY_PT[r.payment_method]}</span>
       <span class="chip yellow">${fmt.money(r.price_cents)}</span>
     </div>
-    ${r.night_cents ? `<p class="muted small mt">🌙 Inclui adicional noturno de ${r.night_pct}%: ${fmt.money(r.base_price_cents)} + ${fmt.money(r.night_cents)}.</p>` : ''}
     <div class="mt"><span class="gps-chip">🛰️ GPS</span></div>`;
   setGpsState(S.gps.state, S.gps.state === 'ok' ? `GPS ativo (±${Math.round(S.gps.accuracy || 0)} m)`
     : S.gps.state === 'weak' ? 'Sinal fraco' : 'GPS indisponível');
@@ -1595,7 +1574,7 @@ async function loadHistory() {
       <div class="list-item">
         <div class="li-main">
           <div class="li-title">${escapeHtml(r.origin.text)} → ${escapeHtml(r.dest.text)}</div>
-          <div class="li-sub">${fmt.dt(r.requested_at)} · ${fmt.dist(r.distance_m)} · ${fmt.money(r.price_cents)}${r.night_cents ? ` (🌙 +${r.night_pct}%)` : ''}
+          <div class="li-sub">${fmt.dt(r.requested_at)} · ${fmt.dist(r.distance_m)} · ${fmt.money(r.price_cents)}
             · ${PAY_PT[r.payment_method]}${r.payment?.test_mode ? ' <span class="pill yellow">teste</span>' : ''}</div>
         </div>
         <div class="center">

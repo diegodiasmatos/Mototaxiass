@@ -540,7 +540,6 @@ function onOffer(o) {
     <div class="row between mt mb">
       <span class="chip soft">${fmt.dist(o.distance_m)}</span>
       <span class="chip yellow">Você recebe ${fmt.money(o.driver_cents)}</span>
-      ${o.night_cents ? `<span class="chip night">🌙 noturna +${o.night_pct}%</span>` : ''}
     </div>
     <button class="btn btn-green btn-lg" data-ok>Aceitar corrida ✓</button>
     <button class="btn btn-outline mt" data-no>Recusar</button>
@@ -629,7 +628,7 @@ function renderDrive() {
          ${fmt.money(r.driver_cents)} entram no seu saldo após a confirmação.</p>`
       : `<p class="muted small mt">💵 <b>Receba ${fmt.money(r.collect_cash_cents)} em dinheiro</b> do passageiro.
          A comissão de ${fmt.money(r.commission_cents)} fica registrada como sua dívida com a plataforma.</p>`}
-    <p class="muted small">Valor da corrida: ${fmt.money(r.price_cents)}${r.night_cents ? ` (inclui 🌙 adicional noturno de ${r.night_pct}%: ${fmt.money(r.night_cents)})` : ''} · Taxa da plataforma: ${fmt.money(r.commission_cents)}</p>`;
+    <p class="muted small">Valor da corrida: ${fmt.money(r.price_cents)} · Taxa da plataforma: ${fmt.money(r.commission_cents)}</p>`;
 
   const navTarget = toPassenger ? r.origin : r.dest;
   const gmaps = `https://www.google.com/maps/dir/?api=1&destination=${navTarget.lat},${navTarget.lng}&travelmode=driving`;

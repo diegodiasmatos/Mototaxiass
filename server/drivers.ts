@@ -101,7 +101,6 @@ function rideViewForDriver(r: any): any {
     dest: { text: r.dest_text, lat: r.dest_lat, lng: r.dest_lng },
     distance_m: r.distance_m, duration_s: r.duration_s,
     price_cents: r.price_cents,
-    base_price_cents: r.base_price_cents ?? r.price_cents, night_pct: r.night_pct || 0, night_cents: r.night_cents || 0,
     commission_cents: r.commission_cents ?? split.commission_cents,
     driver_cents: r.driver_cents ?? split.driver_cents,
     payment_method: r.payment_method, payment_status: r.payment_status,
@@ -308,7 +307,6 @@ export const driverRoutes: Route[] = [
           id: r.id, category: r.category, origin_text: r.origin_text, dest_text: r.dest_text,
           origin_lat: r.origin_lat, origin_lng: r.origin_lng,
           distance_m: r.distance_m, price_cents: r.price_cents,
-          night_pct: r.night_pct || 0, night_cents: r.night_cents || 0,
           driver_cents: split.driver_cents, requested_at: r.requested_at,
           pickup_dist_m: d.last_lat == null ? null
             : Math.round(haversineM(d.last_lat, d.last_lng, r.origin_lat, r.origin_lng)),

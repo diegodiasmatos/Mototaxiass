@@ -517,7 +517,7 @@ async function secRides(filter = '') {
           <span class="muted">${fmt.dist(r.distance_m)} · ${r.category}</span></span></td>
         <td data-l="Passageiro" class="small">${escapeHtml(r.passenger_name)}</td>
         <td data-l="Mototaxista" class="small">${escapeHtml(r.driver_name || '—')}</td>
-        <td data-l="Valor"><b>${fmt.money(r.price_cents)}</b></td>
+        <td data-l="Valor"><b>${fmt.money(r.price_cents)}</b>${r.night_cents ? `<br><span class="small" style="color:#b9b2ff">🌙 +${r.night_pct}% (${fmt.money(r.night_cents)})</span>` : ''}</td>
         <td data-l="Comissão" class="small">${r.commission_cents != null ? fmt.money(r.commission_cents) : '—'}</td>
         <td data-l="Pagamento" class="small">${PAY_PT[r.payment_method]}<br>
           <span class="muted">${PAYMENT_STATUS_PT[r.payment_status] || r.payment_status}</span></td>
@@ -538,7 +538,7 @@ async function openRide(idd) {
       ${escapeHtml(r.origin_text)} → ${escapeHtml(r.dest_text)}<br>
       Passageiro: <b>${escapeHtml(r.passenger_name)}</b> · Mototaxista: <b>${escapeHtml(r.driver_name || '—')}</b><br>
       ${fmt.dist(r.distance_m)} · ${r.category}<br>
-      Valor: <b>${fmt.money(r.price_cents)}</b> · Comissão (${r.commission_pct}%):
+      Valor: <b>${fmt.money(r.price_cents)}</b>${r.night_cents ? ` (valor normal ${fmt.money(r.base_price_cents)} + 🌙 adicional noturno de ${r.night_pct}%: ${fmt.money(r.night_cents)})` : ''} · Comissão (${r.commission_pct}%):
       ${r.commission_cents != null ? fmt.money(r.commission_cents) : '—'} ·
       Parceiro: ${r.driver_cents != null ? fmt.money(r.driver_cents) : '—'}<br>
       ${r.confirmed_by ? `Conclusão confirmada por: <b>${escapeHtml(r.confirmed_by)}</b><br>` : ''}
@@ -1483,8 +1483,9 @@ async function secSettings() {
     <div class="card" id="night-card">
       <h3>🌙 Tarifa noturna</h3>
       <p class="muted small mb">Adicional sobre o preço normal das corridas pedidas nessa faixa, pelo horário de Assis
-        Chateaubriand (o relógio do servidor, nunca o do celular). O passageiro vê o valor normal, o adicional e o total
-        antes de confirmar. A comissão da plataforma é calculada sobre o total. Mudanças valem só para corridas novas.</p>
+        Chateaubriand (o relógio do servidor, nunca o do celular). Passageiro e mototaxista veem só o valor final; o
+        detalhe aparece aqui na central (Corridas). A comissão da plataforma é calculada sobre o total. Mudanças valem
+        só para corridas novas.</p>
       <label class="check-row mb"><input type="checkbox" id="nt-on" ${st.night_fare_enabled === '1' ? 'checked' : ''}>
         <span>Tarifa noturna <b>ativada</b></span></label>
       <div class="grid2">
