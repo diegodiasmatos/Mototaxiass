@@ -7,7 +7,9 @@ export interface SessionUser {
   email: string;
   phone: string | null;
   cpf: string | null;
+  /** endereço da foto de perfil (/api/photos/<id>) ou null = avatar padrão */
   photo: string | null;
+  photo_id?: string | null;
   blocked: number;
 }
 

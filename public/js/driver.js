@@ -244,6 +244,14 @@ function bindApply() {
     input.onchange = async () => {
       if (!input.files[0]) return;
       try {
+        if (kind === 'profile') {
+          // foto de perfil: mesmo preparo do perfil (quadrada, leve, sem GPS)
+          const p = await preparePhoto(input.files[0], S.config?.photo_max_mb || 5);
+          S.files.profile = p.preview; S.files.profileBlob = p.blob;
+          slot.classList.add('ok');
+          slot.querySelector('.usub').textContent = `✓ ${input.files[0].name}`;
+          return;
+        }
         S.files[kind] = await fileToDataUrl(input.files[0]);
         slot.classList.add('ok');
         slot.querySelector('.usub').textContent = `✓ ${input.files[0].name}`;
@@ -275,7 +283,7 @@ function bindApply() {
     btn.disabled = true; btn.textContent = 'Enviando…';
     try {
       // foto de perfil vai para o cadastro do usuário
-      await api('/api/me', { method: 'PATCH', body: { photo: S.files.profile } }).catch(() => { });
+      if (S.files.profileBlob) S.user.photo = await uploadProfilePhoto(S.files.profileBlob).catch(() => S.user.photo);
       await api('/api/driver/apply', {
         method: 'POST',
         body: {
@@ -505,8 +513,9 @@ async function refreshPanelStats() {
 function offerHtml(o) {
   return `
     <div class="list-item" data-offer="${o.id}">
-      <span style="font-size:1.5rem">${o.category === 'prioridade' ? '⚡' : '🛵'}</span>
+      ${o.passenger ? avatarHtml(o.passenger.photo, o.passenger.name, 'sm') : `<span style="font-size:1.5rem">${o.category === 'prioridade' ? '⚡' : '🛵'}</span>`}
       <div class="li-main">
+        ${o.passenger ? `<div class="li-sub">${o.category === 'prioridade' ? '⚡ ' : ''}${escapeHtml(o.passenger.name)}</div>` : ''}
         <div class="li-title">${escapeHtml(o.origin_text)} → ${escapeHtml(o.dest_text)}</div>
         <div class="li-sub">${fmt.dist(o.distance_m)} · você recebe <b>${fmt.money(o.driver_cents)}</b>
           ${o.pickup_dist_m != null ? ` · embarque a ${fmt.dist(o.pickup_dist_m)}` : ''}</div>
@@ -535,6 +544,8 @@ function onOffer(o) {
   if (S.offerModal) S.offerModal.close();
   S.offerModal = openModal(`
     <h3>${o.category === 'prioridade' ? '⚡ Corrida PRIORIDADE' : '🛵 Nova corrida'}</h3>
+    ${o.passenger ? `<div class="offer-pax">${avatarHtml(o.passenger.photo, o.passenger.name)}
+      <div><div style="font-weight:800">${escapeHtml(o.passenger.name)}</div><div class="muted small">Passageiro</div></div></div>` : ''}
     <div class="list-item"><div class="li-main"><div class="li-sub">📍 Embarque</div><div class="li-title">${escapeHtml(o.origin_text)}</div></div></div>
     <div class="list-item"><div class="li-main"><div class="li-sub">🏁 Destino</div><div class="li-title">${escapeHtml(o.dest_text)}</div></div></div>
     <div class="row between mt mb">
@@ -607,7 +618,7 @@ function renderDrive() {
 
   $('#drive-details').innerHTML = `
     <div class="driver-card mb">
-      <div class="avatar sm">${r.passenger.photo ? `<img src="${r.passenger.photo}">` : fmt.initials(r.passenger.name)}</div>
+      ${avatarHtml(r.passenger.photo, r.passenger.name, 'lg')}
       <div style="flex:1"><div style="font-weight:800">${escapeHtml(r.passenger.name)}</div>
       <div class="muted small">Passageiro</div></div>
       <span class="pill ${r.category === 'prioridade' ? 'yellow' : 'gray'}">${r.category}</span>
@@ -1064,7 +1075,8 @@ function bindProfile() {
 
 function fillDriverProfile() {
   const d = S.driver;
-  $('#dprofile-avatar').innerHTML = S.user.photo ? `<img src="${S.user.photo}">` : fmt.initials(S.user.name);
+  if (!S.paintPhoto) S.paintPhoto = bindProfilePhoto({ root: $('#dprofile-photo'), getUser: () => S.user, maxMb: () => S.config?.photo_max_mb || 5 });
+  else S.paintPhoto();
   $('#dprofile-name').textContent = S.user.name;
   $('#dprofile-email').textContent = S.user.email;
   $('#dprofile-rating').textContent = d.rating ? `★ ${d.rating}` : '★ novo';

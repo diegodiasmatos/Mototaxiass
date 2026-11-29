@@ -13,6 +13,7 @@ import {
   driverBalance, ledger, tx, getPaymentByRide, refundPayment, syncPayment,
   isTestMode, providerName, splitAvailable, testPaymentsBlocked,
 } from './payments.ts';
+import { photoUrl } from './photos.ts';
 
 const CREDENTIAL_KEYS = [
   'MP_ACCESS_TOKEN', 'MP_PUBLIC_KEY', 'MP_WEBHOOK_SECRET',
@@ -108,7 +109,7 @@ export const adminRoutes: Route[] = [
   }),
 
   route('GET /api/admin/drivers/:id', 'admin', ({ res, params }) => {
-    const d = db.prepare(`SELECT d.*, u.name, u.email, u.phone, u.cpf, u.photo, u.blocked,
+    const d = db.prepare(`SELECT d.*, u.name, u.email, u.phone, u.cpf, u.photo_id, u.blocked,
       u.blocked_reason, u.created_at FROM drivers d JOIN users u ON u.id = d.user_id
       WHERE d.user_id = ?`).get(params.id) as any;
     if (!d) throw new ApiError(404, 'Mototaxista não encontrado.');
@@ -119,7 +120,7 @@ export const adminRoutes: Route[] = [
     const ratings = db.prepare(`SELECT stars, comment, created_at FROM ratings
       WHERE driver_id = ? ORDER BY created_at DESC LIMIT 20`).all(params.id);
     json(res, 200, {
-      driver: { ...d, rating: d.rating_count ? Math.round(d.rating_sum / d.rating_count * 10) / 10 : null },
+      driver: { ...d, photo: photoUrl(d.photo_id), rating: d.rating_count ? Math.round(d.rating_sum / d.rating_count * 10) / 10 : null },
       // links temporários assinados (10 min) — documentos nunca ficam públicos
       documents: docs.map(doc => ({ ...doc, url: signedDocUrl(doc.id) })),
       rides, ratings,
@@ -233,7 +234,9 @@ export const adminRoutes: Route[] = [
       // apareciam na tela de configurações, mas o servidor não gravava
       'confirm_window_s', 'driver_debt_limit_cents', 'gps_max_accuracy_m',
       // tarifa noturna
-      'night_fare_enabled', 'night_fare_pct', 'night_fare_start', 'night_fare_end'];
+      'night_fare_enabled', 'night_fare_pct', 'night_fare_start', 'night_fare_end',
+      // foto de perfil
+      'profile_photo_max_mb'];
     const RANGES: Record<string, [number, number]> = {
       confirm_window_s: [1, 120],
       driver_debt_limit_cents: [0, 10_000_000],
@@ -245,6 +248,7 @@ export const adminRoutes: Route[] = [
       min_driver_age: [0, 99],
       min_cnh_years: [0, 50],
       night_fare_pct: [0, 200],
+      profile_photo_max_mb: [1, 10],
     };
     // tarifa noturna: liga/desliga e horários no formato HH:MM (24 h)
     if (b.settings?.night_fare_enabled !== undefined) {

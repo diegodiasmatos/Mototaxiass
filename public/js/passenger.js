@@ -1088,7 +1088,7 @@ function renderRide() {
     dc.innerHTML = `
       <p class="muted small mb" style="font-weight:700;letter-spacing:.5px">MOTOTAXISTA ${r.status === 'in_progress' ? 'CONDUZINDO VOCÊ' : 'A CAMINHO'}</p>
       <div class="driver-card">
-        <div class="avatar">${r.driver.photo ? `<img src="${r.driver.photo}" alt="">` : fmt.initials(r.driver.name)}</div>
+        ${avatarHtml(r.driver.photo, r.driver.name)}
         <div style="flex:1;min-width:0">
           <div style="font-weight:800">${escapeHtml(r.driver.name)}</div>
           <div class="muted small">${escapeHtml([r.driver.moto.brand, r.driver.moto.model].filter(Boolean).join(' '))} · ${escapeHtml(r.driver.moto.color || '')}</div>
@@ -1618,7 +1618,8 @@ function bindProfile() {
 }
 function fillProfile() {
   if (!S.user) return;
-  $('#profile-avatar').innerHTML = S.user.photo ? `<img src="${S.user.photo}">` : fmt.initials(S.user.name);
+  if (!S.paintPhoto) S.paintPhoto = bindProfilePhoto({ root: $('#profile-photo'), getUser: () => S.user, maxMb: () => S.config?.photo_max_mb || 5 });
+  else S.paintPhoto();
   $('#profile-name').textContent = S.user.name;
   $('#profile-email').textContent = S.user.email;
   $('#form-profile [name=name]').value = S.user.name;

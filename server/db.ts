@@ -869,6 +869,26 @@ const MIGRATIONS: { version: number; sql: string; fkOff?: boolean }[] = [
     UPDATE rides SET base_price_cents = price_cents;
     `,
   },
+  {
+    // fotos de perfil em arquivo (volume de dados); o banco guarda só a referência.
+    // As fotos antigas (base64 em users.photo) vão para arquivos na subida.
+    version: 15,
+    sql: `
+    CREATE TABLE profile_photos (
+      id          TEXT PRIMARY KEY,
+      user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      file_name   TEXT NOT NULL,
+      mime        TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+      bytes       INTEGER NOT NULL,
+      width       INTEGER NOT NULL,
+      height      INTEGER NOT NULL,
+      sha256      TEXT NOT NULL,
+      created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX idx_profile_photos_user ON profile_photos(user_id);
+    ALTER TABLE users ADD COLUMN photo_id TEXT;
+    `,
+  },
 ];
 
 const DEFAULT_SETTINGS: Record<string, string> = {
@@ -882,6 +902,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   request_timeout_min: '15',
   min_driver_age: '21',
   backup_keep: '7',                // cópias diárias guardadas no disco
+  profile_photo_max_mb: '5',       // tamanho máximo do arquivo da foto de perfil
   gps_retention_days: '180',       // GPS de corridas encerradas: apagar após N dias (0 = nunca) — Política de Privacidade
   messages_retention_days: '180',  // chat de corridas encerradas: apagar após N dias (0 = nunca) — Política de Privacidade            // idade mínima do mototaxista (0 = não confere)
   min_cnh_years: '2',              // anos mínimos de habilitação (0 = não confere)       // procurando mototaxista: cancela e estorna depois disso (0 = nunca)

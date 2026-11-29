@@ -18,6 +18,7 @@ import { accountRoutes, assetLinks } from './account.ts';
 import { notificationRoutes } from './notification-routes.ts';
 import { locationRoutes } from './location-routes.ts';
 import { walletRoutes } from './wallet.ts';
+import { photoRoutes, migrateLegacyPhotos } from './photos.ts';
 import { startMaintenance } from './maintenance.ts';
 import { sseConnect } from './notify.ts';
 import { appVersion, injectSwVersion, injectHtmlVersion } from './version.ts';
@@ -176,7 +177,7 @@ function bootstrapAdmin(): void {
 }
 
 const ALL_ROUTES: Route[] = [
-  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes,
+  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes,
 ];
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -304,6 +305,8 @@ export async function start(opts: StartOptions = {}): Promise<{ server: http.Ser
   loadEnv();
   initDb(opts.dbPath);
   bootstrapAdmin();
+  // fotos antigas (base64 dentro do banco) passam para arquivos
+  try { migrateLegacyPhotos(); } catch (e: any) { console.error('[fotos]', e?.message); }
 
   // confirma automaticamente as corridas cujo prazo de 5 s expirou (no servidor)
   startAutoConfirmSweeper();

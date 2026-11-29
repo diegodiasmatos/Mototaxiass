@@ -16,6 +16,7 @@ import {
   isReleasable, availableMethods, isTestMode, providerName, ledger, driverBalance, postRideFinancials,
   applyPaymentStatus, splitAvailable, connectedSeller, testPaymentsBlocked, type Method,
 } from './payments.ts';
+import { photoUrl, offerPassenger } from './photos.ts';
 
 /** Cobra antes de despachar ou depois do aceite (necessário para o split). */
 export function chargeAfterAccept(): boolean {
@@ -82,12 +83,12 @@ export function rideEvent(rideId: string, type: string, actorId?: string,
 
 function driverCard(driverId: string): any {
   const d = db.prepare(`
-    SELECT u.name, u.photo, d.moto_brand, d.moto_model, d.moto_color, d.moto_plate,
+    SELECT u.name, u.photo_id, d.moto_brand, d.moto_model, d.moto_color, d.moto_plate,
            d.rating_sum, d.rating_count, d.rides_count, d.last_lat, d.last_lng, d.last_loc_at
     FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.user_id = ?`).get(driverId) as any;
   if (!d) return null;
   return {
-    name: d.name, photo: d.photo,
+    name: d.name, photo: photoUrl(d.photo_id),
     moto: { brand: d.moto_brand, model: d.moto_model, color: d.moto_color, plate: d.moto_plate },
     rating: d.rating_count ? Math.round(d.rating_sum / d.rating_count * 10) / 10 : null,
     rides_count: d.rides_count,
@@ -199,6 +200,8 @@ export function dispatchRide(ride: any): number {
     payment_method: ride.payment_method,
     driver_cents: split.driver_cents,
     requested_at: ride.requested_at,
+    // primeiro nome e foto: o mototaxista reconhece quem vai buscar
+    passenger: offerPassenger(ride.passenger_id),
   };
   const send = (list: EligibleDriver[]) => {
     sseSendMany(list.map(d => d.user_id), 'ride_offer', offer);

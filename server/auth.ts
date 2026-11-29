@@ -8,6 +8,10 @@ import { termsOk, recordTermsAcceptance, TERMS_VERSION } from './account.ts';
 import { route, type Route, type SessionUser } from './router.ts';
 import { notify, notifyAdmins } from './notify.ts';
 import { recordLoginDevice } from './notify-events.ts';
+import { photoUrl, photoMaxBytes, setProfilePhotoFromDataUrl, removeProfilePhoto, afterPhotoChange, validatePhoto } from './photos.ts';
+
+/** Corpo com foto em data URL (base64 ≈ +37%) cabe no limite configurado. */
+const photoBodyLimit = () => Math.ceil(photoMaxBytes() * 1.4) + 64 * 1024;
 
 const SESSION_TTL = 30 * 24 * 3600 * 1000;
 /** A central tem acesso a dados de todos: sessão de 12 h. */
@@ -25,23 +29,16 @@ export function createSession(userId: string): string {
 export function userFromToken(token: string | undefined): SessionUser | null {
   if (!token) return null;
   const row = db.prepare(`
-    SELECT u.id, u.role, u.name, u.email, u.phone, u.cpf, u.photo, u.blocked
+    SELECT u.id, u.role, u.name, u.email, u.phone, u.cpf, u.photo_id, u.blocked
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.expires_at > ?`).get(token, now()) as any;
-  return row ?? null;
+  return row ? { ...row, photo: photoUrl(row.photo_id) } : null;
 }
 
 function publicUser(u: SessionUser): object {
-  return { id: u.id, role: u.role, name: u.name, email: u.email, phone: u.phone, photo: u.photo };
-}
-
-function sanitizePhoto(photo: unknown): string | null {
-  if (typeof photo !== 'string' || !photo) return null;
-  if (!/^data:image\/(jpeg|png|webp);base64,/.test(photo)) {
-    throw new ApiError(400, 'Foto inválida (use JPEG, PNG ou WebP).');
-  }
-  if (photo.length > 400_000) throw new ApiError(400, 'Foto de perfil muito grande (máx. ~300KB).');
-  return photo;
+  const pid = (u as any).photo_id;
+  return { id: u.id, role: u.role, name: u.name, email: u.email, phone: u.phone,
+    photo: pid !== undefined ? photoUrl(pid) : (u.photo ?? null) };
 }
 
 async function loginUser(req: any, res: any, u: any): Promise<void> {
@@ -56,7 +53,7 @@ export const authRoutes: Route[] = [
 
   route('POST /api/auth/register', null, async ({ req, res, ip }) => {
     if (!rateLimit(`reg:${ip}`, 20, 10 * 60_000)) throw new ApiError(429, 'Muitas tentativas. Aguarde alguns minutos.');
-    const b = await readBody(req, 1024 * 1024);   // foto de perfil (~400 KB)
+    const b = await readBody(req, photoBodyLimit());   // pode trazer a foto de perfil
     const roleIn = b.role === 'driver' ? 'driver' : 'passenger';
     const name = reqStr(b.name, 'nome', 120);
     const phone = reqStr(b.phone, 'telefone', 25);
@@ -71,12 +68,21 @@ export const authRoutes: Route[] = [
     const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(b.email) as any;
     if (exists) throw new ApiError(409, 'Já existe uma conta com este e-mail.');
 
+    // foto opcional: conferida ANTES de criar a conta
+    const photoIn = typeof b.photo === 'string' && b.photo ? b.photo : null;
+    if (photoIn) {
+      const m = /^data:(image\/[a-z]+);base64,([a-z0-9+/=\s]+)$/i.exec(photoIn);
+      if (!m) throw new ApiError(415, 'Formato não aceito. Envie uma foto JPG, PNG ou WebP.');
+      validatePhoto(Buffer.from(m[2], 'base64'), m[1].toLowerCase());
+    }
+
     const uid = id('usr');
     db.prepare(`INSERT INTO users (id, role, name, email, phone, cpf, password_hash, photo, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
       .run(uid, roleIn, name, b.email, phone, b.cpf ? String(b.cpf).replace(/\D/g, '') : null,
-        hashPassword(password), sanitizePhoto(b.photo), now());
+        hashPassword(password), now());
     recordTermsAcceptance(uid);
+    const photo = photoIn ? setProfilePhotoFromDataUrl(uid, photoIn).url : null;
 
     if (roleIn === 'passenger') notifyAdmins('new_passenger', 'Novo passageiro cadastrado', `${name} (${b.email})`);
     try { recordLoginDevice(uid, String(req.headers['user-agent'] || '')); } catch { /* só registro */ }
@@ -85,7 +91,7 @@ export const authRoutes: Route[] = [
       : 'Peça sua primeira corrida: informe para onde vai e veja o preço antes de confirmar.');
     const token = createSession(uid);
     setSessionCookie(res, token);
-    json(res, 201, { ok: true, user: { id: uid, role: roleIn, name, email: b.email, phone, photo: null } });
+    json(res, 201, { ok: true, user: { id: uid, role: roleIn, name, email: b.email, phone, photo } });
   }),
 
   /**
@@ -173,13 +179,19 @@ export const authRoutes: Route[] = [
   }),
 
   route('PATCH /api/me', 'any', async ({ req, res, user }) => {
-    const b = await readBody(req, 1024 * 1024);   // foto de perfil (~400 KB)
+    const b = await readBody(req, photoBodyLimit());
     const name = b.name !== undefined ? reqStr(b.name, 'nome', 120) : user!.name;
     const phone = b.phone !== undefined ? reqStr(b.phone, 'telefone', 25) : user!.phone;
-    const photo = b.photo !== undefined ? sanitizePhoto(b.photo) : user!.photo;
-    db.prepare('UPDATE users SET name = ?, phone = ?, photo = ? WHERE id = ?')
-      .run(name, phone, photo, user!.id);
-    const changed = [name !== user!.name && 'nome', phone !== user!.phone && 'telefone', photo !== user!.photo && 'foto'].filter(Boolean);
+    // foto: o app usa PUT/DELETE /api/me/photo; aqui fica a compatibilidade
+    // com o cadastro do mototaxista (data URL), gravada em arquivo
+    let photoChanged = false;
+    if (b.photo !== undefined) {
+      if (typeof b.photo === 'string' && b.photo) photoChanged = !setProfilePhotoFromDataUrl(user!.id, b.photo).reused;
+      else photoChanged = removeProfilePhoto(user!.id);
+      if (photoChanged) afterPhotoChange(user!.id, 'Sua foto de perfil foi alterada');
+    }
+    db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(name, phone, user!.id);
+    const changed = [name !== user!.name && 'nome', phone !== user!.phone && 'telefone'].filter(Boolean);
     if (changed.length) {
       notify(user!.id, 'profile_updated', 'Seus dados foram alterados',
         `Alterado: ${changed.join(', ')}. Se não foi você, troque a senha e fale com o suporte.`);
@@ -214,6 +226,7 @@ export const authRoutes: Route[] = [
       google_client_id: process.env.GOOGLE_CLIENT_ID || null,
       review_sla_hours: Number(getSetting('review_sla_hours')),
       request_timeout_min: Number(getSetting('request_timeout_min')) || 0,
+      photo_max_mb: Math.round(photoMaxBytes() / 1024 / 1024),
       maps: {
         google_key: gk,                 // pública por natureza; restrinja por site
         mapbox_token: tk,               // público por natureza; restrinja por URL

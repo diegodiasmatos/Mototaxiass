@@ -151,6 +151,14 @@ export const BODY_DEFAULT = 512 * 1024;
 let _bigReads = 0;
 const _bigQueue: (() => void)[] = [];
 export async function readBody(req: IncomingMessage, limit = BODY_DEFAULT): Promise<any> {
+  const buf = await readRawBody(req, limit);
+  if (buf.length === 0) return {};
+  try { return JSON.parse(buf.toString('utf8')); }
+  catch { throw new ApiError(400, 'JSON inválido.'); }
+}
+
+/** Corpo bruto (bytes), com o mesmo limite e a mesma fila dos envios grandes. */
+export async function readRawBody(req: IncomingMessage, limit = BODY_DEFAULT): Promise<Buffer> {
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > limit) {
     req.resume();
@@ -172,9 +180,7 @@ export async function readBody(req: IncomingMessage, limit = BODY_DEFAULT): Prom
       if (size > limit) { req.resume(); throw new ApiError(413, 'Corpo da requisição muito grande.'); }
       chunks.push(chunk as Buffer);
     }
-    if (size === 0) return {};
-    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-    catch { throw new ApiError(400, 'JSON inválido.'); }
+    return Buffer.concat(chunks);
   } finally {
     if (big) { _bigReads--; _bigQueue.shift()?.(); }
   }

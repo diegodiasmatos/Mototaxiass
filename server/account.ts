@@ -13,6 +13,7 @@ import {
 } from './util.ts';
 import { route, type Route, type SessionUser } from './router.ts';
 import { notify, notifyAdmins } from './notify.ts';
+import { photoFilesOf } from './photos.ts';
 
 // ---------------------------------------------------------------
 // Termos de uso e política de privacidade
@@ -299,9 +300,12 @@ export const accountRoutes: Route[] = [
     db.exec('BEGIN');
     try {
       run('conta', `UPDATE users SET name = 'Usuário removido', email = ?, phone = NULL, cpf = NULL,
-        photo = NULL, password_hash = ?, blocked = 1,
+        photo = NULL, photo_id = NULL, password_hash = ?, blocked = 1,
         blocked_reason = 'Conta anonimizada a pedido do titular (LGPD)' WHERE id = ?`,
         `removido-${uid}@anonimizado.invalid`, hashPassword(crypto.randomBytes(24).toString('hex')), uid);
+      // foto de perfil: arquivos apagados depois do COMMIT, junto com os documentos
+      files.push(...photoFilesOf(uid));
+      run('foto', 'DELETE FROM profile_photos WHERE user_id = ?', uid);
       run('sessoes', 'DELETE FROM sessions WHERE user_id = ?', uid);
       run('senhas', 'DELETE FROM password_resets WHERE user_id = ?', uid);
       run('push', 'DELETE FROM push_subscriptions WHERE user_id = ?', uid);
