@@ -5,7 +5,7 @@ import {
 } from './util.ts';
 import { route, type Route, type SessionUser } from './router.ts';
 import { assertTermsAccepted } from './account.ts';
-import { getFare, allFares, computePriceCents, splitCommission } from './fares.ts';
+import { getFare, allFares, computePriceCents, splitCommission, priceAt, applySurcharge, nightRule, isNight } from './fares.ts';
 import {
   route as computeRoute, searchAddress, reverseGeocode, assertInCoverage, resolvePlace,
   searchSuggestions,
@@ -167,6 +167,7 @@ export function rideViewForPassenger(r: any): any {
     origin: { text: r.origin_text, lat: r.origin_lat, lng: r.origin_lng },
     dest: { text: r.dest_text, lat: r.dest_lat, lng: r.dest_lng },
     distance_m: r.distance_m, duration_s: r.duration_s, price_cents: r.price_cents,
+    base_price_cents: r.base_price_cents ?? r.price_cents, night_pct: r.night_pct || 0, night_cents: r.night_cents || 0,
     payment_method: r.payment_method, payment_status: r.payment_status,
     payment: paymentView(getPaymentByRide(r.id)),
     route_geojson: r.route_geojson ? JSON.parse(r.route_geojson) : null,
@@ -196,6 +197,7 @@ export function dispatchRide(ride: any): number {
     origin_text: ride.origin_text, dest_text: ride.dest_text,
     origin_lat: ride.origin_lat, origin_lng: ride.origin_lng,
     distance_m: ride.distance_m, price_cents: ride.price_cents,
+    night_pct: ride.night_pct || 0, night_cents: ride.night_cents || 0,
     payment_method: ride.payment_method,
     driver_cents: split.driver_cents,
     requested_at: ride.requested_at,
@@ -533,6 +535,8 @@ export const rideRoutes: Route[] = [
     json(res, 200, {
       fares: allFares(),
       commission_pct: getSettingNum('commission_pct'),
+      // tarifa noturna vigente (para o passageiro saber antes de pedir)
+      night: (() => { const n = nightRule(); return { enabled: n.enabled && n.pct > 0, pct: n.pct, start: n.start, end: n.end, active_now: isNight(now(), n) }; })(),
       payment_methods: availableMethods(),
       test_mode: isTestMode() && !testPaymentsBlocked(),
       provider: providerName(),
@@ -617,23 +621,30 @@ export const rideRoutes: Route[] = [
     // nunca a linha reta (salvo quando nada responde — e aí fica marcado).
     const rt = await computeRoute(origin, dest);
     const ttl = getSettingNum('quote_ttl_min') * 60_000;
-    const t = now();
+    const t = now();                       // relógio do servidor (nunca o do aparelho)
+    const rule = nightRule();
+    const night = isNight(t, rule);
     const quotes = allFares().map(fare => {
-      const price = computePriceCents(fare, rt.distance_m);
+      // preço normal pela tarifa + adicional noturno, se for a faixa
+      const p = priceAt(computePriceCents(fare, rt.distance_m), t, rule);
       const qid = id('qte');
       db.prepare(`INSERT INTO ride_quotes
         (id, user_id, category, origin_text, origin_lat, origin_lng, dest_text, dest_lat, dest_lng,
          distance_m, duration_s, price_cents, base_cents, included_m, per_km_cents,
-         route_geojson, route_estimated, route_provider, route_mode, created_at, expires_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+         route_geojson, route_estimated, route_provider, route_mode, created_at, expires_at,
+         base_price_cents, night_pct, night_cents)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(qid, user!.id, fare.category, origin.text, origin.lat, origin.lng,
-          dest.text, dest.lat, dest.lng, rt.distance_m, rt.duration_s, price,
+          dest.text, dest.lat, dest.lng, rt.distance_m, rt.duration_s, p.price_cents,
           fare.base_cents, fare.included_m, fare.per_km_cents,
           JSON.stringify(rt.geometry), rt.estimated ? 1 : 0,
-          rt.provider, rt.mode, t, t + ttl);
+          rt.provider, rt.mode, t, t + ttl,
+          p.base_price_cents, p.night_pct, p.night_cents);
       return {
         id: qid, category: fare.category, label: fare.label,
-        price_cents: price, distance_m: rt.distance_m, duration_s: rt.duration_s,
+        price_cents: p.price_cents, base_price_cents: p.base_price_cents,
+        night_pct: p.night_pct, night_cents: p.night_cents,
+        distance_m: rt.distance_m, duration_s: rt.duration_s,
         expires_at: t + ttl,
       };
     });
@@ -646,6 +657,7 @@ export const rideRoutes: Route[] = [
       online_drivers: eligibleDrivers(origin.lat, origin.lng).length,
       payment_methods: availableMethods(),
       test_mode: isTestMode() && !testPaymentsBlocked(),
+      night: { active: night, pct: night ? rule.pct : 0, start: rule.start, end: rule.end },
     });
   }),
 
@@ -676,13 +688,31 @@ export const rideRoutes: Route[] = [
     if (q.used) throw new ApiError(409, 'Esta cotação já foi utilizada.');
     if (q.expires_at < now()) throw new ApiError(410, 'Cotação expirada. Calcule novamente.');
 
-    // Reconfere o preço no servidor a partir dos dados persistidos da cotação.
-    const expected = computePriceCents(
+    // Reconfere o preço no servidor a partir dos dados persistidos da cotação
+    // (valor normal pela tarifa + o percentual noturno gravado nela).
+    const normal = computePriceCents(
       {
         category: q.category, label: '', base_cents: q.base_cents,
         included_m: q.included_m, per_km_cents: q.per_km_cents,
       }, q.distance_m);
-    if (expected !== q.price_cents) throw new ApiError(500, 'Inconsistência de tarifa. Calcule novamente.');
+    const expected = applySurcharge(normal, q.night_pct || 0);
+    if (expected.price_cents !== q.price_cents || expected.night_cents !== (q.night_cents || 0)) {
+      throw new ApiError(500, 'Inconsistência de tarifa. Calcule novamente.');
+    }
+    // A tarifa vale pelo horário do PEDIDO. Se a faixa noturna começou ou
+    // acabou (ou a central mudou o percentual) depois da cotação, o passageiro
+    // precisa ver o preço novo antes: o pedido é recusado e o app recalcula.
+    const rule = nightRule();
+    const pctNow = isNight(now(), rule) ? rule.pct : 0;
+    if (pctNow !== (q.night_pct || 0)) {
+      json(res, 409, {
+        error: pctNow > 0
+          ? `A tarifa noturna (+${pctNow}%) começou. Confira o novo preço antes de confirmar.`
+          : 'A tarifa noturna terminou. Confira o novo preço antes de confirmar.',
+        code: 'tarifa_mudou',
+      });
+      return;
+    }
 
     const commissionPct = getSettingNum('commission_pct');
     const rid = id('rid');
@@ -697,11 +727,13 @@ export const rideRoutes: Route[] = [
       db.prepare(`INSERT INTO rides
         (id, quote_id, passenger_id, category, status, origin_text, origin_lat, origin_lng,
          dest_text, dest_lat, dest_lng, distance_m, duration_s, price_cents, commission_pct,
-         payment_method, payment_status, route_geojson, route_provider, route_mode, requested_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'criado',?,?,?,?)`)
+         payment_method, payment_status, route_geojson, route_provider, route_mode, requested_at,
+         base_price_cents, night_pct, night_cents)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'criado',?,?,?,?,?,?,?)`)
         .run(rid, q.id, user!.id, q.category, initialStatus, q.origin_text, q.origin_lat, q.origin_lng,
           q.dest_text, q.dest_lat, q.dest_lng, q.distance_m, q.duration_s, q.price_cents,
-          commissionPct, method, q.route_geojson, q.route_provider, q.route_mode, t);
+          commissionPct, method, q.route_geojson, q.route_provider, q.route_mode, t,
+          expected.base_price_cents, expected.night_pct, expected.night_cents);
       db.prepare('UPDATE ride_quotes SET used = 1 WHERE id = ?').run(q.id);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }

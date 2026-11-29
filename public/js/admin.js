@@ -1480,6 +1480,20 @@ async function secSettings() {
         <div class="field"><label>Anos mínimos de habilitação (0 = não confere)</label><input class="input" id="rq-cnh" type="number" min="0" max="50" value="${st.min_cnh_years ?? 2}"></div>
       </div>
     </div>
+    <div class="card" id="night-card">
+      <h3>🌙 Tarifa noturna</h3>
+      <p class="muted small mb">Adicional sobre o preço normal das corridas pedidas nessa faixa, pelo horário de Assis
+        Chateaubriand (o relógio do servidor, nunca o do celular). O passageiro vê o valor normal, o adicional e o total
+        antes de confirmar. A comissão da plataforma é calculada sobre o total. Mudanças valem só para corridas novas.</p>
+      <label class="check-row mb"><input type="checkbox" id="nt-on" ${st.night_fare_enabled === '1' ? 'checked' : ''}>
+        <span>Tarifa noturna <b>ativada</b></span></label>
+      <div class="grid2">
+        <div class="field"><label>Acréscimo (%)</label><input class="input" id="nt-pct" type="number" min="0" max="200" step="1" value="${st.night_fare_pct ?? 60}"></div>
+        <div class="field"><label>Início (inclusive)</label><input class="input" id="nt-start" type="time" value="${escapeHtml(st.night_fare_start || '21:00')}"></div>
+        <div class="field"><label>Término (a partir desse horário volta ao normal)</label><input class="input" id="nt-end" type="time" value="${escapeHtml(st.night_fare_end || '07:00')}"></div>
+      </div>
+      <p class="muted small" id="nt-ex"></p>
+    </div>
     <button class="btn btn-primary" id="st-save" style="max-width:340px">Salvar configurações</button>
     <p class="muted small mt">Versão do app publicada: <b>${escapeHtml(window.APP_VERSION || '—')}</b>.
       Quem já tem o app instalado recebe a versão nova ao abrir ou voltar para o app.</p>
@@ -1491,9 +1505,19 @@ async function secSettings() {
           <select class="input" id="calc-cat">${fares.map(f => `<option value="${f.category}">${f.label}</option>`).join('')}</select></div>
         <div class="field"><label>Distância (km)</label><input class="input" id="calc-km" type="number" step="0.1" min="0" value="5"></div>
       </div>
+      <label class="check-row mb"><input type="checkbox" id="calc-night"> <span>Simular horário da tarifa noturna</span></label>
       <button class="btn btn-navy btn-sm" id="calc-run">Calcular</button>
       <p class="mt" id="calc-out"></p>
     </div>`;
+
+  const ntEx = () => {
+    const pct = Number($('#nt-pct').value) || 0;
+    $('#nt-ex').textContent = $('#nt-on').checked
+      ? `Exemplo: corrida de ${fmt.money(1000)} pedida às ${$('#nt-start').value || '--:--'} → adicional de ${fmt.money(Math.round(1000 * pct / 100))}, total ${fmt.money(Math.round(1000 * (100 + pct) / 100))}. Às ${$('#nt-end').value || '--:--'} volta ao normal.`
+      : 'Desativada: todas as corridas cobram o preço normal.';
+  };
+  ['#nt-on', '#nt-pct', '#nt-start', '#nt-end'].forEach(sel => $(sel).addEventListener('input', ntEx));
+  ntEx();
 
   $('#st-save').onclick = () => withLoading($('#st-save'), async () => {
     const faresBody = $$('[data-fare]').map(card => ({
@@ -1521,6 +1545,8 @@ async function secSettings() {
           android_cert_fingerprints: $('#an-fps').value.trim(),
           gps_retention_days: $('#rt-gps').value, messages_retention_days: $('#rt-msg').value,
           backup_keep: $('#rt-bkp').value, min_driver_age: $('#rq-age').value, min_cnh_years: $('#rq-cnh').value,
+          night_fare_enabled: $('#nt-on').checked, night_fare_pct: $('#nt-pct').value,
+          night_fare_start: $('#nt-start').value, night_fare_end: $('#nt-end').value,
         },
         fares: faresBody,
       },
@@ -1530,9 +1556,10 @@ async function secSettings() {
   $('#calc-run').onclick = () => withLoading($('#calc-run'), async () => {
     const r = await api('/api/admin/calc', {
       method: 'POST',
-      body: { category: $('#calc-cat').value, distance_km: parseFloat($('#calc-km').value) },
+      body: { category: $('#calc-cat').value, distance_km: parseFloat($('#calc-km').value), night: $('#calc-night').checked },
     });
     $('#calc-out').innerHTML =
+      (r.night_cents ? `Valor da corrida ${fmt.money(r.base_price_cents)} + adicional noturno (${r.night_pct}%) ${fmt.money(r.night_cents)} · ` : '') +
       `Passageiro paga: <b>${fmt.money(r.price_cents)}</b> ·
        Plataforma (${r.commission_pct}%): <b>${fmt.money(r.commission_cents)}</b> ·
        Mototaxista recebe: <b style="color:var(--green)">${fmt.money(r.driver_cents)}</b>`;

@@ -60,7 +60,9 @@
   api('/api/config').then(c => { if (c.city_name) $('#ov-city').textContent = c.city_name.replace(' - ', ' – '); }).catch(() => {});
   api('/api/public/fares').then(f => {
     const e = f.fares.find(x => x.category === 'economica') || f.fares[0];
-    if (e) $('#ov-price').textContent = `A partir de ${fmt.money(e.base_cents)} (até ${(e.included_m / 1000).toLocaleString('pt-BR')} km) + ${fmt.money(e.per_km_cents)} por km adicional. Você vê o valor antes de confirmar.`;
+    if (e) $('#ov-price').textContent = `A partir de ${fmt.money(e.base_cents)} (até ${(e.included_m / 1000).toLocaleString('pt-BR')} km) + ${fmt.money(e.per_km_cents)} por km adicional.`
+      + (f.night?.enabled ? ` Das ${f.night.start} às ${f.night.end}, tarifa noturna de +${f.night.pct}%.` : '')
+      + ' Você vê o valor antes de confirmar.';
   }).catch(() => {});
 </script>
 </body>

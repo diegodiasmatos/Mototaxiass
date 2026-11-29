@@ -851,6 +851,24 @@ const MIGRATIONS: { version: number; sql: string; fkOff?: boolean }[] = [
     ALTER TABLE drivers ADD COLUMN pix_updated_at INTEGER;
     `,
   },
+  // ----------------------------------------------------------------
+  // v14 — tarifa noturna: cada cotação e cada corrida guardam o valor
+  // normal, o percentual aplicado e o adicional (price_cents = total).
+  // Corridas antigas: valor normal = total, sem adicional.
+  // ----------------------------------------------------------------
+  {
+    version: 14,
+    sql: `
+    ALTER TABLE ride_quotes ADD COLUMN base_price_cents INTEGER;
+    ALTER TABLE ride_quotes ADD COLUMN night_pct REAL NOT NULL DEFAULT 0;
+    ALTER TABLE ride_quotes ADD COLUMN night_cents INTEGER NOT NULL DEFAULT 0;
+    UPDATE ride_quotes SET base_price_cents = price_cents;
+    ALTER TABLE rides ADD COLUMN base_price_cents INTEGER;
+    ALTER TABLE rides ADD COLUMN night_pct REAL NOT NULL DEFAULT 0;
+    ALTER TABLE rides ADD COLUMN night_cents INTEGER NOT NULL DEFAULT 0;
+    UPDATE rides SET base_price_cents = price_cents;
+    `,
+  },
 ];
 
 const DEFAULT_SETTINGS: Record<string, string> = {
@@ -903,6 +921,11 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   passenger_cancel_states: 'requested,accepted',
   driver_cancel_states: 'accepted,in_progress',
   withdrawal_interval_h: '48',     // intervalo mínimo entre saques pedidos pelo mototaxista
+  // tarifa noturna: adicional sobre o preço normal, pelo horário de Assis (America/Sao_Paulo)
+  night_fare_enabled: '1',
+  night_fare_pct: '60',
+  night_fare_start: '21:00',       // início incluído
+  night_fare_end: '07:00',         // fim excluído (07:00 já é tarifa normal)
 };
 
 /**
