@@ -107,7 +107,6 @@ export function availableMethods(): { method: Method; label: string; enabled: bo
       { method: 'cartao', label: 'Cartão de crédito', enabled: false, note },
       {
         method: 'dinheiro', label: 'Dinheiro', enabled: getSetting('cash_enabled') === '1',
-        note: 'pago direto ao mototaxista; a comissão fica registrada como dívida sua na plataforma',
       },
     ];
   }
@@ -124,7 +123,6 @@ export function availableMethods(): { method: Method; label: string; enabled: bo
     },
     {
       method: 'dinheiro', label: 'Dinheiro', enabled: getSetting('cash_enabled') === '1',
-      note: 'pago direto ao mototaxista; a comissão fica registrada como dívida sua na plataforma',
     },
   ];
 }
