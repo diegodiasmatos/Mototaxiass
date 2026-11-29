@@ -6,7 +6,7 @@ import {
   ApiError, id, now, json, readBody, reqStr, reqNum, signedDocUrl, maskSecret,
 } from './util.ts';
 import { route, type Route } from './router.ts';
-import { getFare, allFares, computePriceCents, splitCommission } from './fares.ts';
+import { getFare, allFares, computePriceCents, splitCommission, applySurcharge, nightRule, parseHHMM } from './fares.ts';
 import { eligibleDrivers, finalizeRide, getRide, rideEvent, cancelRide, ridePaymentOk } from './rides.ts';
 import { notify, notifyAdmins, sseSend } from './notify.ts';
 import {
@@ -231,7 +231,9 @@ export const adminRoutes: Route[] = [
       'backup_keep', 'gps_retention_days', 'messages_retention_days', 'min_driver_age', 'min_cnh_years',
       'welcome_message', 'review_sla_hours',
       // apareciam na tela de configurações, mas o servidor não gravava
-      'confirm_window_s', 'driver_debt_limit_cents', 'gps_max_accuracy_m'];
+      'confirm_window_s', 'driver_debt_limit_cents', 'gps_max_accuracy_m',
+      // tarifa noturna
+      'night_fare_enabled', 'night_fare_pct', 'night_fare_start', 'night_fare_end'];
     const RANGES: Record<string, [number, number]> = {
       confirm_window_s: [1, 120],
       driver_debt_limit_cents: [0, 10_000_000],
@@ -242,7 +244,21 @@ export const adminRoutes: Route[] = [
       messages_retention_days: [0, 3650],
       min_driver_age: [0, 99],
       min_cnh_years: [0, 50],
+      night_fare_pct: [0, 200],
     };
+    // tarifa noturna: liga/desliga e horários no formato HH:MM (24 h)
+    if (b.settings?.night_fare_enabled !== undefined) {
+      b.settings.night_fare_enabled = b.settings.night_fare_enabled === true || b.settings.night_fare_enabled === '1' ? '1' : '0';
+    }
+    for (const k of ['night_fare_start', 'night_fare_end']) {
+      if (b.settings?.[k] === undefined) continue;
+      if (parseHHMM(String(b.settings[k])) == null) throw new ApiError(400, `Horário inválido em ${k} (use HH:MM, ex.: 21:00).`);
+    }
+    {
+      const s = b.settings?.night_fare_start ?? getSetting('night_fare_start');
+      const e = b.settings?.night_fare_end ?? getSetting('night_fare_end');
+      if (s === e) throw new ApiError(400, 'O início e o fim da tarifa noturna não podem ser iguais.');
+    }
     for (const [k, [min, max]] of Object.entries(RANGES)) {
       if (b.settings?.[k] === undefined) continue;
       const n = Number(b.settings[k]);
@@ -296,9 +312,12 @@ export const adminRoutes: Route[] = [
     const fare = getFare(reqStr(b.category, 'categoria', 20));
     const km = reqNum(b.distance_km, 'distância');
     if (km < 0 || km > 500) throw new ApiError(400, 'Distância inválida.');
-    const price = computePriceCents(fare, Math.round(km * 1000));
-    const split = splitCommission(price);
-    json(res, 200, { price_cents: price, ...split });
+    const normal = computePriceCents(fare, Math.round(km * 1000));
+    const rule = nightRule();
+    const night = b.night === true;              // simular a faixa noturna
+    const p = applySurcharge(normal, night && rule.enabled ? rule.pct : 0);
+    const split = splitCommission(p.price_cents);
+    json(res, 200, { ...p, ...split, night_rule: rule });
   }),
 
   // ---------- financeiro ----------

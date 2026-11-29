@@ -1001,7 +1001,17 @@ async function requestRide(btn) {
     else setTimeout(() => maybeAskPushSoftly('Avisamos quando o mototaxista aceitar, estiver chegando e chegar.'), 1500);
     renderRide();
     showScreen('screen-ride');
-  }).catch(e => {
+  }).catch(async e => {
+    if (e.code === 'tarifa_mudou') {
+      // o preço mudou (faixa de horário virou): mostra o valor novo antes de confirmar
+      try {
+        const r = await api('/api/quotes', { method: 'POST', body: { origin: S.origin, dest: S.dest } });
+        S.quotes = r.quotes; S.quoteRoute = r.route; S.selectedQuote = null; S.preview = null;
+        renderQuotes(r);
+        showScreen('screen-quote');
+      } catch { showScreen('screen-home'); }
+      return;
+    }
     if (e.status === 410 || e.status === 409) showScreen('screen-home');
   });
 }

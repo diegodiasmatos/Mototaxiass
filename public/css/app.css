@@ -960,3 +960,14 @@ details.rules li { margin-bottom: 6px; }
 .wd-preview .total b { color: var(--accent-text); }
 .stmt .mono { font-family: ui-monospace, monospace; font-size: .7rem; color: var(--muted); }
 .txt-green { color: var(--green); } .txt-red { color: var(--red); }
+
+/* tarifa noturna */
+.night-box { margin: 12px 0 4px; padding: 14px 16px; border-radius: 16px; background: rgba(120, 110, 255, .08);
+  border: 1px solid rgba(160, 150, 255, .45); display: grid; gap: 6px; }
+.night-title { font-weight: 800; color: #b9b2ff; }
+:root[data-theme="light"] .night-title { color: #4b3fd6; }
+.night-row { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }
+.night-row.total { border-top: 1px solid var(--line); padding-top: 6px; font-size: 1rem; }
+.cnight { font-size: .72rem; font-weight: 700; color: var(--muted); }
+.chip.night { background: rgba(120, 110, 255, .12); border-color: rgba(160, 150, 255, .45); color: #c8c2ff; }
+:root[data-theme="light"] .chip.night { color: #4b3fd6; }

@@ -90,6 +90,8 @@ before(async () => {
   const s = await start({ port: 0, quiet: true, dbPath: path.join(process.env.DATA_DIR!, 'v2.db') });
   base = `http://127.0.0.1:${s.port}`;
   close = s.close;
+  // estes testes conferem a tarifa NORMAL: a noturna (por horário) é testada em tarifa-noturna.test.ts
+  (await import('../server/db.ts')).setSetting('night_fare_enabled', '0');
 
   await pax.req('POST', '/api/auth/register', {
     role: 'passenger', accept_terms: true, name: 'Ana Passageira', phone: '(44) 90000-1111',
