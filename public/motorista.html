@@ -76,7 +76,7 @@
 
       <div id="apply-step-1">
         <h3>1 · Dados pessoais</h3>
-        <div class="field"><label>Data de nascimento</label><input class="input" id="ap-birth" type="date" required></div>
+        <div class="field"><label>Data de nascimento</label><input class="input" id="ap-birth" type="text" inputmode="numeric" autocomplete="bday" placeholder="DD/MM/AAAA" maxlength="10" required></div>
         <div class="field"><label>Endereço completo</label><input class="input" id="ap-address" placeholder="Rua, número, bairro" required></div>
         <div class="field"><label>Foto de perfil (seu rosto, nítida)</label>
           <div class="upload-slot" id="slot-profile"><div class="uico">🤳</div><div class="ulabel">Enviar foto de perfil</div><div class="usub">Câmera ou galeria · JPG/PNG</div></div>
@@ -90,7 +90,7 @@
         <div class="grid2">
           <div class="field"><label>Marca</label><input class="input" id="ap-brand" placeholder="Honda" required></div>
           <div class="field"><label>Modelo</label><input class="input" id="ap-model" placeholder="CG 160" required></div>
-          <div class="field"><label>Ano</label><input class="input" id="ap-year" placeholder="2022" required></div>
+          <div class="field"><label>Ano</label><input class="input" id="ap-year" placeholder="2022 ou 2021/2022" maxlength="9" required></div>
           <div class="field"><label>Cor</label><input class="input" id="ap-color" placeholder="Vermelha" required></div>
         </div>
         <div class="field"><label>Placa</label><input class="input" id="ap-plate" placeholder="ABC-1D23" style="text-transform:uppercase" required></div>
@@ -104,7 +104,7 @@
         <h3>3 · Documentos</h3>
         <p class="muted small mb">Exigências: CNH válida <b>categoria A</b> com observação <b>EAR</b> (exerce atividade remunerada) e CRLV da moto em dia. Os arquivos ficam em área privada — somente a administração acessa.</p>
         <div class="grid2">
-          <div class="field"><label for="ap-cnh-exp">Validade da CNH</label><input class="input" id="ap-cnh-exp" type="date" required></div>
+          <div class="field"><label for="ap-cnh-exp">Validade da CNH</label><input class="input" id="ap-cnh-exp" type="text" inputmode="numeric" placeholder="DD/MM/AAAA" maxlength="10" required></div>
         </div>
         <label class="check-row"><input type="checkbox" id="ap-decl-ear"> <span>Minha CNH é <b>categoria A</b> e tem a observação <b>EAR</b>.</span></label>
         <label class="check-row mb"><input type="checkbox" id="ap-decl-course"> <span>Tenho o curso especializado para mototaxista.</span></label>
