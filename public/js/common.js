@@ -971,13 +971,23 @@ function emojiMarker(map, lat, lng, emoji, title = '') {
 
 /** Ícone e cor de cada categoria (a categoria vem do servidor). */
 const PLACE_ICONS = {
-  saude: ['🏥', '#e11d48'], farmacia: ['💊', '#16a34a'], mercado: ['🛒', '#ea580c'],
-  padaria: ['🥖', '#b45309'], comida: ['🍔', '#f97316'], combustivel: ['⛽', '#0f766e'],
-  educacao: ['🎓', '#2563eb'], religiao: ['⛪', '#7c3aed'], banco: ['🏦', '#0369a1'],
-  hotel: ['🛏️', '#9333ea'], oficina: ['🔧', '#475569'], academia: ['🏋️', '#dc2626'],
-  beleza: ['💇', '#db2777'], publico: ['🏛️', '#1d4ed8'], lazer: ['🌳', '#15803d'],
-  servicos: ['💼', '#64748b'], loja: ['🛍️', '#c026d3'], outro: ['📍', '#6b7280'],
+  saude: ['🏥', '#e11d48', 'Saúde'], farmacia: ['💊', '#16a34a', 'Farmácia'], mercado: ['🛒', '#ea580c', 'Mercado'],
+  padaria: ['🥖', '#b45309', 'Padaria'], comida: ['🍔', '#f97316', 'Comida'], combustivel: ['⛽', '#0f766e', 'Posto'],
+  educacao: ['🎓', '#2563eb', 'Escola'], religiao: ['⛪', '#7c3aed', 'Igreja'], banco: ['🏦', '#0369a1', 'Banco'],
+  hotel: ['🛏️', '#9333ea', 'Hotel'], oficina: ['🔧', '#475569', 'Oficina'], academia: ['🏋️', '#dc2626', 'Academia'],
+  beleza: ['💇', '#db2777', 'Beleza'], publico: ['🏛️', '#1d4ed8', 'Público'], lazer: ['🌳', '#15803d', 'Lazer'],
+  servicos: ['💼', '#64748b', 'Serviços'], loja: ['🛍️', '#c026d3', 'Lojas'], outro: ['📍', '#6b7280', 'Outros'],
 };
+
+/** Categorias que a pessoa escondeu no mapa (só neste aparelho). */
+const PLACE_FILTER_KEY = 'vairo-mapa-ocultos';
+function hiddenPlaceCats() {
+  try { return new Set(JSON.parse(localStorage.getItem(PLACE_FILTER_KEY) || '[]')); }
+  catch { return new Set(); }
+}
+function saveHiddenPlaceCats(set) {
+  try { localStorage.setItem(PLACE_FILTER_KEY, JSON.stringify([...set])); } catch { /* modo privado: vale só agora */ }
+}
 
 /** Retângulo visível do mapa, em qualquer provedor. */
 function mapBox(map) {
@@ -1080,13 +1090,14 @@ function placesLayer(map, onPick, opts = {}) {
   const minZoom = opts.minZoom ?? 15, labelZoom = opts.labelZoom ?? 17;
   const shown = new Map();                      // chave → { remove }
   let labels = null, seq = 0, timer = null, off = null, alive = true;
+  let lastList = [], hidden = hiddenPlaceCats();
 
   const clear = () => { shown.forEach(h => h.remove()); shown.clear(); };
   const load = async () => {
     if (!alive) return;
     const z = mapZoomLevel(map);
     const box = mapBox(map);
-    if (!box || z < minZoom) { clear(); return; }
+    if (!box || z < minZoom) { lastList = []; clear(); return; }
     const my = ++seq;
     let list;
     try {
@@ -1094,6 +1105,12 @@ function placesLayer(map, onPick, opts = {}) {
       list = (await api(`/api/geo/map-places?${q}`)).places || [];
     } catch { return; }                         // sem rede: mantém o que já está no mapa
     if (!alive || my !== seq) return;           // o mapa já mudou de novo
+    lastList = list;
+    render();
+  };
+  // desenha a última lista recebida com o filtro atual (trocar o filtro não busca de novo)
+  const render = () => {
+    const list = lastList.filter(p => !hidden.has(p.cat in PLACE_ICONS ? p.cat : 'outro'));
     const withLabel = mapZoomLevel(map) >= labelZoom;
     if (withLabel !== labels) { clear(); labels = withLabel; }
     const keep = new Set();
@@ -1109,12 +1126,72 @@ function placesLayer(map, onPick, opts = {}) {
   schedule();
   return {
     refresh: schedule,
+    /** Troca as categorias escondidas e redesenha na hora. */
+    setHidden(set) { hidden = new Set(set); if (alive) render(); },
     remove() {
       alive = false; clearTimeout(timer);
       try { off?.(); } catch { /* mapa já destruído */ }
       try { clear(); } catch { /* idem */ }
     },
   };
+}
+
+/**
+ * Menu pequeno no canto superior direito do mapa: escolhe quais categorias
+ * de locais aparecem (ex.: só farmácias). A escolha fica guardada no aparelho.
+ */
+function placesFilterControl(host, layer) {
+  if (!host || !layer?.setHidden) return;
+  host.querySelector('.pf')?.remove();
+  const cats = Object.keys(PLACE_ICONS);
+  let hidden = hiddenPlaceCats();
+  const box = document.createElement('div');
+  box.className = 'pf';
+  box.innerHTML = `
+    <button type="button" class="pf-btn" aria-expanded="false" aria-label="Escolher quais locais aparecem no mapa">
+      <span aria-hidden="true">🏷️</span> Locais<span class="pf-dot" hidden></span>
+    </button>
+    <div class="pf-panel" hidden>
+      <div class="pf-head"><b>Mostrar</b>
+        <span><button type="button" data-all>Todos</button> · <button type="button" data-none>Nenhum</button></span></div>
+      <div class="pf-grid"></div>
+      <p class="pf-tip">Aproxime o mapa para ver os ícones.</p>
+    </div>`;
+  const btn = box.querySelector('.pf-btn'), panel = box.querySelector('.pf-panel');
+  const grid = box.querySelector('.pf-grid'), dot = box.querySelector('.pf-dot');
+  grid.innerHTML = cats.map(c => {
+    const [ico, color, label] = PLACE_ICONS[c];
+    return `<button type="button" class="pf-cat" data-cat="${c}" aria-pressed="true">
+      <span class="pf-ico" style="background:${color}">${ico}</span>${label}</button>`;
+  }).join('');
+  const paint = () => {
+    grid.querySelectorAll('.pf-cat').forEach(b => {
+      const on = !hidden.has(b.dataset.cat);
+      b.classList.toggle('off', !on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    dot.hidden = hidden.size === 0;               // bolinha = tem filtro ligado
+  };
+  const apply = () => { saveHiddenPlaceCats(hidden); layer.setHidden(hidden); paint(); };
+  grid.addEventListener('click', e => {
+    const b = e.target.closest('.pf-cat');
+    if (!b) return;
+    const c = b.dataset.cat;
+    if (hidden.has(c)) hidden.delete(c); else hidden.add(c);
+    apply();
+  });
+  box.querySelector('[data-all]').onclick = () => { hidden = new Set(); apply(); };
+  box.querySelector('[data-none]').onclick = () => { hidden = new Set(cats); apply(); };
+  const open = v => { panel.hidden = !v; btn.setAttribute('aria-expanded', String(v)); };
+  btn.onclick = e => { e.stopPropagation(); open(panel.hidden); };
+  // toques no menu não viram toque no mapa
+  for (const ev of ['click', 'mousedown', 'touchstart', 'dblclick', 'wheel']) {
+    box.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  }
+  // toque fora fecha
+  document.addEventListener('click', e => { if (!box.contains(e.target)) open(false); });
+  host.appendChild(box);
+  paint();
 }
 
 /** geometry: [[lng,lat],...] (GeoJSON) */

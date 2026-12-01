@@ -682,6 +682,40 @@ body.realtime-down::before {
 .adjusting .place-chip, .picking-point .place-chip { pointer-events: none; opacity: .45; }
 .adjusting .place-card, .picking-point .place-card { display: none; }
 
+/* menu "Locais" no canto superior direito do mapa: escolher categorias */
+.pf { position: absolute; top: 10px; right: 10px; z-index: 420; display: flex; flex-direction: column; align-items: flex-end; }
+.pf-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 5px;
+  height: 32px; padding: 0 11px; border-radius: 999px;
+  background: var(--card-2); color: var(--text); border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg); font-size: .76rem; font-weight: 700;
+}
+.pf-btn[aria-expanded="true"] { border-color: var(--brand); }
+.pf-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+.pf-panel {
+  margin-top: 6px; width: 196px; max-width: calc(100vw - 40px);
+  max-height: min(214px, 50vh); overflow: auto; overscroll-behavior: contain;
+  background: var(--card); color: var(--text); border: 1px solid var(--line);
+  border-radius: 13px; box-shadow: var(--shadow-lg); padding: 7px;
+}
+.pf-head { display: flex; justify-content: space-between; align-items: center; font-size: .7rem; margin-bottom: 5px; padding: 0 2px; white-space: nowrap; gap: 6px; }
+.pf-head button { color: var(--brand); font-weight: 700; font-size: .68rem; padding: 0; }
+.pf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.pf-cat {
+  display: flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 8px;
+  font-size: .68rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-align: left; color: var(--text);
+  background: var(--card-2); border: 1px solid transparent; min-width: 0;
+}
+.pf-cat .pf-ico {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 10px; flex: none; border: 1.5px solid #fff;
+}
+.pf-cat.off { opacity: .4; }
+.pf-cat.off .pf-ico { filter: grayscale(1); }
+.pf-cat:not(.off) { border-color: var(--line); }
+.pf-tip { color: var(--muted); font-size: .62rem; margin: 5px 2px 0; }
+.adjusting .pf, .picking-point .pf { display: none; }
+
 /* cartão do local tocado no mapa */
 .place-card {
   position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 450;
