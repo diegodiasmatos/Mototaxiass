@@ -702,6 +702,33 @@ test('estabelecimento manual: cadastrar, aparecer na busca e remover', async () 
     { name: 'X', lat: -24.41, lng: -53.52 })).status, 403);
 });
 
+test('local cadastrado só por coordenadas: o passageiro vê o nome, nunca os números', async () => {
+  const add = await adm.req('POST', '/api/admin/places', {
+    name: 'Padaria Coordenada', detail: '-24.4150, -53.5210', lat: -24.4150, lng: -53.5210,
+  });
+  assert.equal(add.status, 200);
+  const r = await pax.req('GET', '/api/geo/search?q=padaria coordenada');
+  const hit = r.data.results.find((x: any) => x.text.includes('Padaria Coordenada'));
+  assert.ok(hit);
+  assert.ok(!/-24[.,]4150|-53[.,]5210/.test(hit.text), hit.text);
+
+  // locais antigos, salvos com as coordenadas no endereço, também ficam limpos na busca
+  db.prepare(`UPDATE local_addresses SET detail = '-24.4150, -53.5210' WHERE norm = 'padaria coordenada'`).run();
+  const r2 = await pax.req('GET', '/api/geo/search?q=padaria coordenada');
+  const hit2 = r2.data.results.find((x: any) => x.text.includes('Padaria Coordenada'));
+  assert.ok(hit2 && !hit2.text.includes('-24'), hit2?.text);
+
+  // com endereço de verdade, o endereço continua aparecendo
+  await adm.req('POST', '/api/admin/places', {
+    name: 'Padaria Endereço', detail: 'Rua Curitiba, 100', lat: -24.4152, lng: -53.5212,
+  });
+  const r3 = await pax.req('GET', '/api/geo/search?q=padaria endereco');
+  assert.ok(r3.data.results.some((x: any) => x.text.includes('Padaria Endereço') && x.text.includes('Rua Curitiba, 100')));
+
+  await adm.req('DELETE', `/api/admin/places/${add.data.id}`);
+  db.prepare(`DELETE FROM local_addresses WHERE norm IN ('padaria coordenada','padaria endereco')`).run();
+});
+
 test('reverse geocode offline usa a rua mais próxima da base, marcada como aproximada', async () => {
   const r = await pax.req('GET', '/api/geo/reverse?lat=-24.4170&lng=-53.5230');
   assert.equal(r.status, 200);

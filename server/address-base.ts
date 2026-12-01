@@ -304,14 +304,14 @@ export function referencePlaces(limit = 12): BaseHit[] {
       if (picked.length > before) n++;
     }
   }
-  return picked.map(r => ({ kind: 'local', name: r.name, detail: r.detail || null, lat: r.lat, lng: r.lng }));
+  return picked.map(r => ({ kind: 'local', name: r.name, detail: cleanDetail(r.detail), lat: r.lat, lng: r.lng }));
 }
 
 /** Bairros da base, em ordem alfabética (sugestão para quem não sabe a rua). */
 export function neighbourhoods(): BaseHit[] {
   return (db.prepare(`SELECT name, detail, lat, lng FROM local_addresses
     WHERE kind = 'bairro' ORDER BY name`).all() as any[])
-    .map(r => ({ kind: 'bairro', name: r.name, detail: r.detail || null, lat: r.lat, lng: r.lng }));
+    .map(r => ({ kind: 'bairro', name: r.name, detail: cleanDetail(r.detail), lat: r.lat, lng: r.lng }));
 }
 
 export function baseCount(): number {
@@ -424,7 +424,7 @@ export function searchBase(q: string, limit = 8): BaseHit[] {
 
   return scored.slice(0, limit).map(({ r }) => {
     const hit: BaseHit = {
-      kind: r.kind, name: r.name, detail: r.detail || null,
+      kind: r.kind, name: r.name, detail: cleanDetail(r.detail),
       lat: r.lat, lng: r.lng,
       number: houseNumber && r.kind === 'rua' ? houseNumber : undefined,
     };
@@ -457,6 +457,18 @@ export function nearestBase(lat: number, lng: number, maxM = 300):
   return best;
 }
 
+/**
+ * O "detalhe" de um local é o endereço mostrado ao passageiro. Quando a central
+ * cadastra só pelas coordenadas, o campo chegava a "-24.41, -53.52" — isso não
+ * é endereço e não deve aparecer na busca. Devolve null nesses casos.
+ */
+const COORD_TEXT = /^\s*-?\d{1,3}(?:[.,]\d+)?\s*[,;\s]\s*-?\d{1,3}(?:[.,]\d+)?\s*$/;
+export function cleanDetail(detail: string | null | undefined): string | null {
+  const d = (detail ?? '').trim();
+  if (!d || COORD_TEXT.test(d)) return null;
+  return d;
+}
+
 /** Estabelecimentos cadastrados pelo administrador (sobrevivem à reimportação). */
 export function manualPlaces(): any[] {
   return db.prepare(`SELECT id, name, detail, tags, lat, lng, updated_at
@@ -471,7 +483,7 @@ export function addManualPlace(name: string, tags: string | null, detail: string
     ON CONFLICT(kind, norm) DO UPDATE SET
       detail = excluded.detail, tags = excluded.tags, lat = excluded.lat,
       lng = excluded.lng, updated_at = excluded.updated_at, source = 'manual'`)
-    .run(name.trim(), normalize(name), detail, tags ? normalize(tags) : null,
+    .run(name.trim(), normalize(name), cleanDetail(detail), tags ? normalize(tags) : null,
       lat, lng, Date.now());
   return Number(r.lastInsertRowid);
 }
