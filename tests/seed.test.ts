@@ -47,6 +47,9 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
   assert.ok(r1.every(r => r.status === 'importado'), JSON.stringify(r1));
   assert.equal(r1[0].file.startsWith('ibge-'), true);        // IBGE antes dos locais
 
+  // uma cópia do banco foi feita antes de importar
+  const copias = fs.readdirSync(path.join(process.env.DATA_DIR!, 'backups')).filter(f => f.startsWith('assis-antes-importacao-'));
+  assert.equal(copias.length, 1, copias.join(','));
   const ibge = (db.prepare(`SELECT COUNT(*) n FROM address_points WHERE source = 'ibge'`).get() as any).n;
   assert.ok(ibge > 10000, `números de casa do IBGE: ${ibge}`);
   assert.equal((db.prepare(`SELECT source FROM address_points WHERE street_norm = 'rua santos dumont' AND number = 191`).get() as any).source, 'passageiro');
