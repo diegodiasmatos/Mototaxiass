@@ -1,0 +1,220 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+.stage { background: #070708; }
+.bg { background: radial-gradient(900px 800px at 50% 45%, rgba(220,243,2,.12), transparent 70%), radial-gradient(700px 500px at 90% 95%, rgba(133,223,1,.08), transparent 70%), #070708; }
+#beams { position: absolute; inset: 0; }
+/* abertura */
+#intro { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px; }
+#intro .tile { width: 300px; height: 300px; border-radius: 82px; }
+#intro .word { font-size: 150px; letter-spacing: .14em; margin-left: .14em; }
+#q1 { font-size: 82px; width: 940px; }
+#q2 { font-size: 54px; width: 900px; color: #d8d8d9; font-weight: 800; }
+/* celular */
+.phone { width: 672px; left: 204px; top: 268px; height: 1470px; }
+#bar { position: absolute; left: 0; right: 0; top: 0; height: 128px; background: #202124; z-index: 2;
+  display: flex; align-items: flex-end; padding: 0 22px 18px; gap: 16px; }
+#bar .field { flex: 1; height: 66px; border-radius: 33px; background: #303134; display: flex; align-items: center; gap: 14px; padding: 0 24px;
+  font-size: 30px; color: #e8eaed; font-weight: 500; white-space: nowrap; overflow: hidden; }
+#bar .field .lock { font-size: 24px; opacity: .8; }
+#bar .field .caret { width: 3px; height: 34px; background: #8ab4f8; margin-left: 2px; }
+#bar .dots { width: 44px; height: 66px; display: grid; place-items: center; }
+#bar .dots i { display: block; width: 8px; height: 8px; border-radius: 50%; background: #e8eaed; box-shadow: 0 -16px 0 #e8eaed, 0 16px 0 #e8eaed; }
+#blank { position: absolute; left: 0; right: 0; top: 128px; bottom: 0; background: #ffffff; z-index: 1; display: grid; place-items: center; }
+#blank span { font-size: 30px; color: #5f6368; font-weight: 600; }
+#clip { position: absolute; left: 0; width: 100%; top: 128px; height: auto !important; object-fit: initial !important; inset: auto; }
+/* destaques */
+#ring { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; border: 6px solid #e7ff00;
+  box-shadow: 0 0 40px #e7ff00, inset 0 0 30px rgba(231,255,0,.35); z-index: 6; }
+#arrow { position: absolute; z-index: 7; width: 170px; height: 170px; }
+#step { left: 60px; right: 60px; top: 70px; display: flex; justify-content: center; z-index: 8; }
+#step .caption { font-size: 44px; padding: 22px 34px; }
+/* cartões de instrução (passos que acontecem no menu do próprio Chrome / Safari) */
+#cards { left: 60px; right: 60px; top: 380px; display: grid; gap: 30px; z-index: 9; }
+.card { border-radius: 40px; background: rgba(23,23,29,.96); border: 2px solid rgba(231,255,0,.4); padding: 40px 44px;
+  box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.card h3 { font-size: 50px; font-weight: 900; letter-spacing: -.03em; display: flex; align-items: center; gap: 22px; margin-bottom: 22px; }
+.card p { font-size: 38px; line-height: 1.35; color: #d8d8d9; font-weight: 600; }
+.card b { color: #fff; } .card .hl { color: #e7ff00; }
+.kbd { display: inline-flex; align-items: center; gap: 10px; padding: 4px 18px; border-radius: 14px; background: #303134; color: #fff; font-weight: 800; border: 1.5px solid #4a4a52; }
+.kbd.y { background: #e7ff00; color: #000; border-color: #e7ff00; }
+.vd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 -12px 0 currentColor, 0 12px 0 currentColor; margin: 0 8px; vertical-align: middle; }
+.card.ios { border-color: rgba(98,168,255,.45); }
+.card.ios h3 .os { color: #62a8ff; }
+/* ícone */
+#icon { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; z-index: 9; }
+#icon .ic { width: 300px; height: 300px; border-radius: 70px; overflow: hidden; box-shadow: 0 0 0 4px rgba(231,255,0,.5), 0 0 90px rgba(220,243,2,.45); }
+#icon .ic img { width: 100%; height: 100%; }
+#icon .lb { font-size: 46px; font-weight: 800; }
+#icon .t { font-size: 60px; width: 900px; }
+#tapI { position: absolute; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; border: 6px solid #e7ff00; left: 540px; z-index: 10; }
+/* final */
+#end { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; z-index: 11;
+  background: radial-gradient(800px 800px at 50% 42%, rgba(220,243,2,.18), transparent 70%), #070708; }
+#end .tile { width: 250px; height: 250px; border-radius: 70px; }
+#end .word { font-size: 130px; letter-spacing: .14em; margin-left: .14em; }
+#end .launch { font-size: 84px; width: 980px; }
+#end .city { font-size: 46px; width: 900px; color: #d8d8d9; font-weight: 800; line-height: 1.25; }
+#end .url { display: inline-flex; gap: 16px; padding: 24px 36px; border-radius: 28px; background: rgba(23,23,29,.95);
+  border: 2.5px solid rgba(231,255,0,.6); font-size: 44px; font-weight: 800; box-shadow: 0 0 50px rgba(220,243,2,.22); }
+#end .url i { font-style: normal; color: #e7ff00; }
+/* legenda */
+#sub { left: 50px; right: 50px; bottom: 70px; text-align: center; z-index: 20; }
+#sub > span { display: inline; font-size: 44px; font-weight: 800; line-height: 1.5; color: #fff; padding: 8px 20px;
+  background: rgba(0,0,0,.78); border-radius: 14px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#sub .hl { color: #e7ff00; }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 30; pointer-events: none; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div>
+<svg id="beams" viewBox="0 0 1080 1920" preserveAspectRatio="none">
+  <defs><linearGradient id="bm" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#e7ff00" stop-opacity="0"/><stop offset=".5" stop-color="#e7ff00" stop-opacity=".5"/><stop offset="1" stop-color="#e7ff00" stop-opacity="0"/></linearGradient></defs>
+  <path id="bm1" d="M-80 1700 C 300 1400, 650 1100, 1160 300" stroke="url(#bm)" stroke-width="5" fill="none"/>
+  <path id="bm2" d="M-80 1800 C 360 1500, 720 1200, 1160 420" stroke="url(#bm)" stroke-width="2" fill="none" opacity=".6"/>
+</svg>
+
+<div id="intro" class="abs">
+  <div class="tile" id="lg"><img src="logo.svg" alt=""></div>
+  <div class="word" id="wd">VAIRO</div>
+  <div class="h1" id="q1">Você já conhece o <span class="hl">VAIRO</span>?</div>
+  <div class="h1" id="q2">Veja como acessar e instalar no seu celular!</div>
+</div>
+
+<div class="phone" id="ph"><div class="notch"></div><div class="scr" id="scr">
+  <div id="bar"><div class="field"><span class="lock">🔒</span><span id="url"></span><span class="caret" id="caret"></span></div><div class="dots"><i></i></div></div>
+  <div id="blank"><span>Nova guia</span></div>
+  <img id="clip" alt="">
+  <div id="ring"></div>
+</div></div>
+<svg id="arrow" viewBox="0 0 100 100"><path d="M10 90 L70 30 M70 30 L40 32 M70 30 L68 60" stroke="#e7ff00" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 10px #e7ff00)"/></svg>
+<div id="step" class="abs"><div class="caption"><span class="num" id="stn">1</span><span id="stt"></span></div></div>
+
+<div id="cards" class="abs">
+  <div class="card" id="c1"><h3><span class="num">3</span>Confirme em <span class="kbd y">Instalar</span></h3>
+    <p>O Chrome abre a janela de instalação da VAIRO. Toque em <b>Instalar</b>.</p></div>
+  <div class="card" id="c2"><h3>🤔 A janela não abriu?</h3>
+    <p>Toque nos <span class="kbd"><span class="vd"></span></span> do Chrome e escolha <b class="hl">“Instalar app”</b> ou <b class="hl">“Adicionar à tela inicial”</b>.</p></div>
+  <div class="card ios" id="c3"><h3>🍎 <span class="os">No iPhone</span></h3>
+    <p>Use o <b>Safari</b>: toque em <b>Compartilhar</b> e depois em <b>“Adicionar à Tela de Início”</b>.</p></div>
+</div>
+
+<div id="icon" class="abs">
+  <div class="h1 t" id="it">Procure este ícone na <span class="hl">tela inicial</span></div>
+  <div class="ic" id="ii"><img src="icon-512.png" alt=""></div>
+  <div class="lb" id="il">VAIRO</div>
+  <div id="tapI"></div>
+</div>
+
+<div id="end" class="abs">
+  <div class="tile" id="elg"><img src="logo.svg" alt=""></div>
+  <div class="word">VAIRO</div>
+  <div class="h1 launch" id="el">LANÇAMENTO <span class="hl">DIA 4!</span></div>
+  <div class="h1 city" id="ec">Assis Chateaubriand, venha conhecer essa novidade!</div>
+  <div class="url" id="eu"><i>➜</i>https://assis-mototaxi.fly.dev/</div>
+</div>
+
+<div id="sub" class="abs"><span id="subt"></span></div>
+<div id="flash"></div>
+</div>
+<script src="studio.js"></script><script src="clips/R1_site/clip.js"></script><script src="clips/R2_app/clip.js"></script><script>
+const { show, prog, ease, out3, back, setImg, clipFrame, clamp } = studio;
+const $ = id => document.getElementById(id);
+window.DURATION = 43.5;
+const URL_TXT = 'assis-mototaxi.fly.dev';
+// narração (início, fim, texto da legenda)
+const SUBS = [
+  [0.8, 5.2, 'Você já conhece o <span class="hl">VAIRO</span>? Veja como acessar e instalar no seu celular!'],
+  [6.0, 10.4, 'Primeiro, abra o navegador do seu celular e acesse o site oficial do <span class="hl">VAIRO</span>.'],
+  [15.4, 19.5, 'Agora, siga as instruções na tela para adicionar o <span class="hl">VAIRO</span> ao seu celular.'],
+  [20.6, 25.0, 'Depois, você poderá acessar o aplicativo diretamente pelo ícone na tela inicial.'],
+  [29.4, 33.9, 'Pronto! Agora você já pode abrir o <span class="hl">VAIRO</span> diretamente pelo seu celular.'],
+];
+// trechos do vídeo em que cada gravação real aparece: [início no vídeo, clipe, início no clipe]
+const R1_AT = 8.9, R2_AT = 30.9;
+const SCR_W = 640;                       // largura da tela do celular (px)
+const vp = (x, y) => ({ left: x * SCR_W, top: 128 + y * (SCR_W * 860 / 412) });   // ponto da página → px na tela
+let lastSub = '';
+window.render = async t => {
+  const waits = [];
+  // fundo
+  $('bm1').style.opacity = .6 + .4 * Math.sin(t * 1.3); $('bm2').style.opacity = .35 + .25 * Math.sin(t * 1.1 + 1);
+  // ===== CENA 1 =====
+  show($('intro'), t, 0, 5.4, { d: .6, y: 0 });
+  $('lg').style.transform = `scale(${.5 + .5 * back(prog(t, .1, 1.0))}) rotate(${(1 - out3(prog(t, .1, 1.0))) * -20}deg)`;
+  show($('wd'), t, .5, null, { d: .6, y: 30 });
+  show($('q1'), t, 1.1, null, { d: .6, y: 40 });
+  show($('q2'), t, 2.6, null, { d: .6, y: 40 });
+  // ===== celular (cenas 2, 3 e 4) =====
+  const phoneOn = t >= 5.2 && t < 37;
+  if (t < 29.0) show($('ph'), t, 5.4, 28.6, { d: .7, y: 300, s: .05, blur: 0 });
+  else show($('ph'), t, 31.3, 36.2, { d: .45, y: 200, s: .05, blur: 0 });
+  const appMode = t >= 31.0;                       // aberto pelo ícone: sem a barra do navegador
+  $('bar').style.display = appMode ? 'none' : 'flex';
+  const n = Math.round(clamp((t - 6.4) / 2.2) * URL_TXT.length);    // digitando o endereço
+  $('url').textContent = t < 6.4 ? '' : URL_TXT.slice(0, n);
+  $('caret').style.opacity = (t < 8.7 && Math.floor(t * 2.5) % 2 === 0) ? 1 : 0;
+  $('blank').style.display = t < R1_AT ? 'grid' : 'none';
+  const clipImg = $('clip');
+  if (t >= R1_AT && t < R2_AT) {
+    const c = CLIPS.R1_site, i = clipFrame(c, t - R1_AT);
+    waits.push(setImg(clipImg, `clips/R1_site/f${String(i).padStart(5, '0')}.jpg`)); clipImg.style.top = '128px'; clipImg.style.display = 'block';
+  } else if (t >= R2_AT) {
+    const c = CLIPS.R2_app, i = clipFrame(c, t - R2_AT);
+    waits.push(setImg(clipImg, `clips/R2_app/f${String(i).padStart(5, '0')}.jpg`)); clipImg.style.top = '0px'; clipImg.style.display = 'block';
+  } else clipImg.style.display = 'none';
+  if (appMode && t < R2_AT) clipImg.style.display = 'none';
+  // etapa no topo
+  const steps = [[5.6, 14.6, '1', 'Abra o navegador e digite o endereço'], [14.8, 20.2, '2', 'Toque em “Instalar o app”'], [31.2, 36.2, '✓', 'Abra pelo ícone da VAIRO']];
+  const st = steps.find(s => t >= s[0] - .1 && t < s[1] + .6) || steps[0];
+  $('stn').textContent = st[2]; $('stt').textContent = st[3];
+  const so = steps.map(s => { const el = $('step'); return [s[0], s[1]]; });
+  $('step').style.opacity = 0;
+  for (const [a, b] of so) if (t >= a - .1 && t < b + .6) show($('step'), t, a, b, { d: .45, y: -30 });
+  // destaques: onde tocar (posições da gravação real)
+  const marks = [
+    [7.4, 8.6, .58, -.06],                       // barra de endereço
+    [R1_AT + 4.6, R1_AT + 6.0, .73, .37],        // botão "Instalar o app" da página inicial
+    [R1_AT + 7.6, R1_AT + 9.4, .5, .45],         // botão amarelo "Instalar o app" da página /baixar
+    [R2_AT + 2.6, R2_AT + 3.7, .27, .31],        // "Passageiro"
+  ];
+  const m = marks.find(k => t >= k[0] && t < k[1]);
+  const ring = $('ring'), arrow = $('arrow');
+  if (m) {
+    const p = m[3] < 0 ? { left: m[2] * SCR_W, top: 64 } : vp(m[2], m[3]);
+    if (appMode && m[3] >= 0) p.top -= 128;
+    const pulse = (t - m[0]) * 2.2 % 1;
+    ring.style.display = 'block'; ring.style.left = p.left + 'px'; ring.style.top = p.top + 'px';
+    ring.style.transform = `scale(${.75 + .35 * pulse})`; ring.style.opacity = 1 - .7 * pulse;
+    const ax = 204 + 16 + p.left - 175, ay = 268 + 16 + p.top + 25, bob = Math.sin(t * 8) * 10;
+    arrow.style.display = 'block'; arrow.style.left = (ax - bob) + 'px'; arrow.style.top = (ay + bob) + 'px';
+    arrow.style.opacity = Math.min(1, (t - m[0]) * 5, (m[1] - t) * 5);
+  } else { ring.style.display = 'none'; arrow.style.display = 'none'; }
+  // ===== CENA 3: cartões =====
+  const cardsOn = t >= 20.4 && t < 29.4;
+  $('cards').style.display = cardsOn ? 'grid' : 'none';
+  if (cardsOn) { show($('c1'), t, 20.5, 28.8, { d: .5, y: 60 }); show($('c2'), t, 22.4, 28.8, { d: .5, y: 60 }); show($('c3'), t, 24.6, 28.8, { d: .5, y: 60 }); }
+  $('ph').style.filter = cardsOn ? `blur(${10 * Math.min(1, (t - 20.4) * 3, (29.4 - t) * 3)}px) brightness(.6)` : (t > 5.2 ? 'none' : $('ph').style.filter);
+  // ===== CENA 4: ícone → app aberto =====
+  const iconOn = t >= 29.2 && t < 31.6;
+  $('icon').style.display = iconOn ? 'flex' : 'none';
+  if (iconOn) {
+    show($('icon'), t, 29.2, 31.1, { d: .35, y: 0 });
+    $('ii').style.transform = `scale(${.6 + .4 * back(prog(t, 29.3, 29.9)) - .06 * Math.max(0, Math.sin((t - 30.4) * 9)) * (t > 30.4 && t < 30.8 ? 1 : 0)})`;
+    const tp = prog(t, 30.4, 30.9); const tap = $('tapI');
+    tap.style.top = (document.getElementById('ii').getBoundingClientRect().top + 150) + 'px';
+    tap.style.opacity = tp > 0 && tp < 1 ? 1 - tp : 0; tap.style.transform = `scale(${.4 + .9 * tp})`;
+  }
+  // ===== CENA 5 =====
+  show($('end'), t, 36.6, null, { d: .6, y: 0 });
+  $('elg').style.transform = `scale(${.5 + .5 * back(prog(t, 36.7, 37.5))})`;
+  show($('el'), t, 37.1, null, { d: .5, y: 40 });
+  show($('ec'), t, 39.4, null, { d: .5, y: 40 });
+  show($('eu'), t, 40.2, null, { d: .5, y: 40 });
+  $('flash').style.opacity = Math.max(0, .5 - Math.abs(t - 36.6) * 2.2);
+  // ===== legenda =====
+  const s = SUBS.find(x => t >= x[0] && t < x[1] + .15);
+  const html = s ? s[2] : '';
+  if (html !== lastSub) { $('subt').innerHTML = html; lastSub = html; }
+  $('sub').style.opacity = s ? Math.min(1, (t - s[0]) * 6, (s[1] + .15 - t) * 6) : 0;
+  $('sub').style.bottom = (t >= 36.6) ? '120px' : '70px';
+  await Promise.all(waits);
+};
+</script></body></html>

@@ -1,0 +1,103 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+.stage { background: #070708; }
+.bg { background:
+  radial-gradient(760px 620px at 78% 62%, rgba(220,243,2,.20), transparent 70%),
+  radial-gradient(620px 520px at 10% 8%, rgba(220,243,2,.10), transparent 70%),
+  radial-gradient(900px 500px at 50% 110%, rgba(133,223,1,.10), transparent 70%), #070708; }
+.grid { opacity: .28; }
+/* feixes de luz (estrada do logotipo) */
+#beams { position: absolute; inset: 0; }
+.dot { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #e7ff00; box-shadow: 0 0 10px #e7ff00; }
+#brand { display: flex; align-items: center; gap: 22px; }
+#brand .tile { width: 104px; height: 104px; border-radius: 30px; }
+#brand .word { font-size: 64px; letter-spacing: .14em; }
+#city { font-size: 24px; }
+#h { font-weight: 900; letter-spacing: -.05em; line-height: .95; text-transform: uppercase; }
+#h .hl { color: #e7ff00; text-shadow: 0 0 40px rgba(231,255,0,.45); }
+#date { display: inline-flex; align-items: center; gap: 22px; padding: 18px 30px 18px 18px; border-radius: 28px;
+  background: linear-gradient(180deg, #e7ff00, #c7dd00); color: #000; box-shadow: 0 0 60px rgba(220,243,2,.45), 0 20px 40px rgba(0,0,0,.5); }
+#date .cal { width: 104px; height: 104px; border-radius: 20px; background: #0b0b0f; color: #fff; display: grid; grid-template-rows: 30px 1fr; overflow: hidden; text-align: center; }
+#date .cal b { background: #ff4d4d; font-size: 18px; letter-spacing: .14em; line-height: 30px; font-weight: 900; }
+#date .cal span { font-size: 62px; font-weight: 900; line-height: 74px; letter-spacing: -.04em; }
+#date .dtxt { font-size: 50px; font-weight: 900; letter-spacing: -.03em; line-height: 1; text-transform: uppercase; }
+#date .dtxt small { display: block; font-size: 25px; letter-spacing: .1em; font-weight: 800; margin-top: 8px; }
+#sub { font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+#sub .hl { color: #e7ff00; }
+#txt { color: #c9c9d1; font-weight: 500; line-height: 1.4; }
+#url { display: flex; flex-direction: column; gap: 8px; }
+#url .lbl { font-size: 24px; font-weight: 800; letter-spacing: .16em; color: #8b8b96; text-transform: uppercase; }
+#url .box { display: inline-flex; align-items: center; gap: 16px; padding: 18px 26px; border-radius: 22px;
+  background: rgba(23,23,29,.9); border: 2px solid rgba(231,255,0,.55); box-shadow: 0 0 40px rgba(220,243,2,.18);
+  font-size: 36px; font-weight: 800; letter-spacing: -.01em; color: #fff; white-space: nowrap; }
+#url .box i { font-style: normal; color: #e7ff00; font-size: 34px; }
+.phone .scr img { object-position: top; }
+.glass { position: absolute; border-radius: 26px; background: rgba(23,23,29,.88); border: 1.5px solid rgba(231,255,0,.38);
+  box-shadow: 0 20px 50px rgba(0,0,0,.55); padding: 18px 22px; display: flex; align-items: center; gap: 14px; font-weight: 800; font-size: 26px; white-space: nowrap; }
+.glass em { font-style: normal; color: #e7ff00; }
+.glass .ic { font-size: 34px; }
+
+/* ===== FEED 1080×1350 ===== */
+body.post #brand { left: 64px; top: 58px; }
+body.post #city { right: 64px; top: 90px; }
+body.post #h { left: 64px; top: 210px; font-size: 128px; width: 980px; }
+body.post #date { left: 64px; top: 485px; }
+body.post #sub { left: 64px; top: 690px; width: 500px; font-size: 44px; }
+body.post #txt { left: 64px; top: 905px; width: 470px; font-size: 27px; }
+body.post #url { left: 64px; top: 1095px; }
+body.post #url .box { font-size: 31px; padding: 16px 22px; }
+body.post #p1 { width: 400px; height: 866px; left: 652px; top: 545px; transform: rotate(6deg); }
+body.post #p2 { width: 360px; height: 779px; left: 548px; top: 600px; transform: rotate(-5deg); opacity: .0; }
+body.post #g1 { left: 640px; top: 452px; }
+body.post #g2 { display: none; }
+
+/* ===== STORIES 1080×1920 ===== */
+body.story #brand { left: 0; right: 0; top: 250px; justify-content: center; }
+body.story #city { left: 0; right: 0; top: 378px; text-align: center; }
+body.story #h { left: 40px; right: 40px; top: 452px; font-size: 138px; text-align: center; }
+body.story #date { left: 50%; top: 752px; transform: translateX(-50%); }
+body.story #p1 { width: 360px; height: 780px; left: 570px; top: 915px; transform: rotate(7deg); }
+body.story #p2 { width: 350px; height: 758px; left: 150px; top: 935px; transform: rotate(-6deg); }
+body.story #g1 { left: 365px; top: 1160px; }
+body.story #g2 { display: none; }
+body.story #sub { left: 60px; right: 60px; top: 1275px; font-size: 50px; text-align: center; padding: 30px 26px 0; }
+body.story #txt { left: 80px; right: 80px; top: 1418px; font-size: 30px; text-align: center; }
+body.story #url { left: 0; right: 0; top: 1515px; align-items: center; }
+body.story #shade { position: absolute; left: 0; right: 0; top: 1150px; height: 700px;
+  background: linear-gradient(180deg, transparent, rgba(7,7,8,.92) 28%, #070708 60%); }
+body.post #shade { display: none; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div>
+<svg id="beams" viewBox="0 0 1080 1920" preserveAspectRatio="none">
+  <defs><linearGradient id="bm" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#e7ff00" stop-opacity="0"/><stop offset=".5" stop-color="#e7ff00" stop-opacity=".55"/><stop offset="1" stop-color="#e7ff00" stop-opacity="0"/></linearGradient></defs>
+  <path d="M-80 1500 C 300 1300, 600 1100, 1160 380" stroke="url(#bm)" stroke-width="5" fill="none"/>
+  <path d="M-80 1580 C 340 1380, 680 1180, 1160 470" stroke="url(#bm)" stroke-width="2" fill="none" opacity=".7"/>
+  <path d="M-80 1660 C 380 1460, 760 1260, 1160 560" stroke="url(#bm)" stroke-width="1.5" fill="none" opacity=".45"/>
+</svg>
+<div id="dots"></div>
+
+<div id="brand" class="abs"><div class="tile"><img src="logo.svg" alt=""></div><div class="word">VAIRO</div></div>
+<div id="city" class="abs"><span class="tag">ASSIS CHATEAUBRIAND – PR</span></div>
+<div id="h" class="abs">Vairo está<br><span class="hl">chegando!</span></div>
+<div id="date" class="abs"><div class="cal"><b>DEZ</b><span>4</span></div><div class="dtxt">Dia 4<small>Lançamento oficial</small></div></div>
+
+<div class="phone" id="p2"><div class="notch"></div><div class="scr"><img src="p_home.png" alt=""></div></div>
+<div class="phone" id="p1"><div class="notch"></div><div class="scr"><img src="p_preco.png" alt=""></div></div>
+<div class="glass abs" id="g1"><span class="ic">📍</span><span>Preço <em>antes</em> de pedir</span></div>
+<div class="glass abs" id="g2"><span class="ic">🛵</span><span>Mototáxi <em>no app</em></span></div>
+
+<div id="shade"></div>
+<div id="sub" class="abs">Uma nova experiência de <span class="hl">mobilidade</span> em Assis Chateaubriand!</div>
+<div id="txt" class="abs">Conheça o VAIRO e prepare-se para uma nova forma de se movimentar pela cidade.</div>
+<div id="url" class="abs"><span class="lbl">Acesse</span><span class="box"><i>➜</i>https://assis-mototaxi.fly.dev/</span></div>
+</div>
+<script>
+document.body.className = new URLSearchParams(location.search).get('f') || 'post';
+// partículas de luz (posição fixa: a arte sai sempre igual)
+let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+const H = document.body.className === 'story' ? 1920 : 1350;
+let html = '';
+for (let i = 0; i < 46; i++) { const x = rnd() * 1080, y = rnd() * H, o = .15 + rnd() * .6, sz = 2 + rnd() * 4;
+  html += `<span class="dot" style="left:${x}px;top:${y}px;opacity:${o};width:${sz}px;height:${sz}px"></span>`; }
+document.getElementById('dots').innerHTML = html;
+</script></body></html>
