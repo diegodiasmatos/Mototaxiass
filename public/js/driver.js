@@ -274,7 +274,7 @@ function bindApply() {
   $('#ap-back-3').onclick = () => show(2);
 
   $('#ap-submit').onclick = async () => {
-    if (!$('#ap-cnh-exp').value || !$('#ap-cnh-first').value) { toast('Informe a validade da CNH e a data da 1ª habilitação.', 'err'); return; }
+    if (!$('#ap-cnh-exp').value) { toast('Informe a validade da CNH.', 'err'); return; }
     if (!$('#ap-decl-ear').checked) { toast('Confirme que sua CNH é categoria A com EAR.', 'err'); return; }
     for (const k of ['cnh', 'crlv', 'selfie']) {
       if (!S.files[k]) { toast(`Documento pendente: ${k.toUpperCase()}.`, 'err'); return; }
@@ -294,7 +294,7 @@ function bindApply() {
           moto_year: $('#ap-year').value.trim(),
           moto_color: $('#ap-color').value.trim(),
           moto_plate: $('#ap-plate').value.trim().toUpperCase(),
-          cnh_expiry: $('#ap-cnh-exp').value, cnh_first_date: $('#ap-cnh-first').value,
+          cnh_expiry: $('#ap-cnh-exp').value,
           decl_cat_a_ear: $('#ap-decl-ear').checked, decl_course: $('#ap-decl-course').checked,
           documents: { cnh: S.files.cnh, crlv: S.files.crlv, selfie: S.files.selfie },
         },

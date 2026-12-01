@@ -302,7 +302,9 @@ function driverChecklist(d) {
     <ul class="small" style="list-style:none;padding:0;margin:8px 0 0;line-height:1.8">
       ${item(age === null ? null : age >= 21, `Idade: ${age ?? 'não informada'}${age !== null ? ' anos' : ''}`)}
       ${item(d.cnh_expiry ? !expired : null, `CNH válida até ${d.cnh_expiry ? escapeHtml(d.cnh_expiry.split('-').reverse().join('/')) : 'não informado'}`)}
-      ${item(cnhYears === null ? null : cnhYears >= 2, `Habilitado há ${cnhYears ?? '?'} anos`)}
+      ${cnhYears === null
+        ? item(null, 'Tempo de habilitação: confira a data da 1ª habilitação na foto da CNH (mínimo de 2 anos)')
+        : item(cnhYears >= 2, `Habilitado há ${cnhYears} anos (informado no cadastro)`)}
       ${item(d.decl_cat_a_ear == null ? null : !!d.decl_cat_a_ear, 'Declarou categoria A com EAR')}
       ${item(d.decl_course == null ? null : !!d.decl_course, 'Declarou ter o curso de mototaxista')}
     </ul></div>`;
@@ -1477,7 +1479,6 @@ async function secSettings() {
         <div class="field"><label>Apagar chat de corridas encerradas após (dias)</label><input class="input" id="rt-msg" type="number" min="0" max="3650" value="${st.messages_retention_days ?? 0}"></div>
         <div class="field"><label>Cópias diárias do banco guardadas</label><input class="input" id="rt-bkp" type="number" min="1" max="60" value="${st.backup_keep ?? 7}"></div>
         <div class="field"><label>Idade mínima do mototaxista (0 = não confere)</label><input class="input" id="rq-age" type="number" min="0" max="99" value="${st.min_driver_age ?? 21}"></div>
-        <div class="field"><label>Anos mínimos de habilitação (0 = não confere)</label><input class="input" id="rq-cnh" type="number" min="0" max="50" value="${st.min_cnh_years ?? 2}"></div>
       </div>
     </div>
     <div class="card" id="night-card">
@@ -1545,7 +1546,7 @@ async function secSettings() {
           request_timeout_min: $('#st-reqto').value,
           android_cert_fingerprints: $('#an-fps').value.trim(),
           gps_retention_days: $('#rt-gps').value, messages_retention_days: $('#rt-msg').value,
-          backup_keep: $('#rt-bkp').value, min_driver_age: $('#rq-age').value, min_cnh_years: $('#rq-cnh').value,
+          backup_keep: $('#rt-bkp').value, min_driver_age: $('#rq-age').value,
           night_fare_enabled: $('#nt-on').checked, night_fare_pct: $('#nt-pct').value,
           night_fare_start: $('#nt-start').value, night_fare_end: $('#nt-end').value,
         },

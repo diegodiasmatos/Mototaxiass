@@ -362,13 +362,12 @@ test('I3: cadastro do mototaxista confere idade, validade e tempo de CNH e a cat
   const body = (over: any = {}) => ({
     birth_date: iso(30), address: 'Rua A, 10', moto_plate: 'ABC-1D23', moto_brand: 'Honda',
     moto_model: 'CG 160', moto_year: '2022', moto_color: 'Preta',
-    cnh_expiry: iso(-3), cnh_first_date: iso(5), decl_cat_a_ear: true, decl_course: true,
+    cnh_expiry: iso(-3), decl_cat_a_ear: true, decl_course: true,
     documents: { cnh: doc, crlv: doc, selfie: doc }, ...over,
   });
   const cases: [any, RegExp][] = [
     [{ birth_date: iso(20) }, /21 anos/],
     [{ cnh_expiry: iso(1) }, /vencida/],
-    [{ cnh_first_date: iso(1) }, /2 anos/],
     [{ decl_cat_a_ear: false }, /categoria A/],
     [{ cnh_expiry: '2030-02-31' }, /Data inválida/],
   ];
@@ -384,6 +383,20 @@ test('I3: cadastro do mototaxista confere idade, validade e tempo de CNH e a cat
   assert.equal(row.decl_cat_a_ear, 1);
   assert.equal(row.decl_course, 1);
   assert.equal(row.cnh_expiry, iso(-3));
+  assert.equal(row.cnh_first_date, null, 'sem a data da 1ª habilitação o cadastro conclui');
+  // a central pede correção e o mototaxista reenvia (o reenvio só é aceito nesse caso)
+  const toCorrection = () => db.prepare(`UPDATE drivers SET status = 'correction'
+    WHERE user_id = (SELECT id FROM users WHERE email = 'moto@lanc.test')`).run();
+  toCorrection();
+  // app antigo em cache que ainda manda a data: aceita e guarda, sem bloquear (nem com menos de 2 anos)
+  const old = await d.req('POST', '/api/driver/apply', body({ cnh_first_date: iso(1) }));
+  assert.equal(old.status, 201, JSON.stringify(old.data));
+  // reenvio sem a data não apaga a que já estava registrada
+  toCorrection();
+  assert.equal((await d.req('POST', '/api/driver/apply', body())).status, 201);
+  const row2 = db.prepare(`SELECT cnh_first_date FROM drivers
+    WHERE user_id = (SELECT id FROM users WHERE email = 'moto@lanc.test')`).get() as any;
+  assert.equal(row2.cnh_first_date, iso(1));
 });
 
 // ================= I5 / I7: cópia diária e prazos de guarda =================

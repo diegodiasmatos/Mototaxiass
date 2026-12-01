@@ -162,10 +162,12 @@ export const driverRoutes: Route[] = [
     if (parseDate(cnhExpiry, 'validade da CNH').getTime() < now() - 86400_000) {
       throw new ApiError(400, 'A CNH informada está vencida. Renove antes de se cadastrar.');
     }
-    const cnhFirst = reqStr(b.cnh_first_date, 'data da 1ª habilitação', 12);
-    const minYears = getSettingNum('min_cnh_years');
-    if (minYears > 0 && yearsSince(parseDate(cnhFirst, 'data da 1ª habilitação')) < minYears) {
-      throw new ApiError(400, `É preciso ter habilitação há pelo menos ${minYears} anos.`);
+    // A data da 1ª habilitação não é mais pedida no cadastro: o tempo de
+    // habilitação é conferido pela central na foto da CNH. Se um app antigo
+    // (em cache) ainda mandar a data, ela é guardada quando válida, sem bloquear.
+    let cnhFirst: string | null = null;
+    if (typeof b.cnh_first_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.cnh_first_date)) {
+      try { parseDate(b.cnh_first_date, 'data da 1ª habilitação'); cnhFirst = b.cnh_first_date; } catch { /* ignora */ }
     }
     if (b.decl_cat_a_ear !== true) {
       throw new ApiError(400, 'Confirme que sua CNH é categoria A com a observação EAR (exerce atividade remunerada).');
@@ -189,14 +191,14 @@ export const driverRoutes: Route[] = [
         moto_brand=?, moto_model=?, moto_year=?, moto_color=?, submitted_at=?, deadline_at=?,
         review_reason=NULL, reviewed_at=NULL WHERE user_id=?`)
         .run(birth, address, plate, brand, model, year, color, t, deadline, user!.id);
-      db.prepare(`UPDATE drivers SET cnh_expiry=?, cnh_first_date=?, decl_cat_a_ear=1, decl_course=? WHERE user_id=?`)
+      db.prepare(`UPDATE drivers SET cnh_expiry=?, cnh_first_date=COALESCE(?, cnh_first_date), decl_cat_a_ear=1, decl_course=? WHERE user_id=?`)
         .run(cnhExpiry, cnhFirst, declCourse, user!.id);
     } else {
       db.prepare(`INSERT INTO drivers (user_id, status, birth_date, address, moto_plate,
         moto_brand, moto_model, moto_year, moto_color, submitted_at, deadline_at)
         VALUES (?,'pending',?,?,?,?,?,?,?,?,?)`)
         .run(user!.id, birth, address, plate, brand, model, year, color, t, deadline);
-      db.prepare(`UPDATE drivers SET cnh_expiry=?, cnh_first_date=?, decl_cat_a_ear=1, decl_course=? WHERE user_id=?`)
+      db.prepare(`UPDATE drivers SET cnh_expiry=?, cnh_first_date=COALESCE(?, cnh_first_date), decl_cat_a_ear=1, decl_course=? WHERE user_id=?`)
         .run(cnhExpiry, cnhFirst, declCourse, user!.id);
     }
     for (const kind of DOC_KINDS) saveDocument(user!.id, kind, b.documents[kind]);
