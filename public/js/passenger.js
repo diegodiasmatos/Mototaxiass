@@ -435,6 +435,7 @@ function initHomeMap() {
   // estabelecimentos da base como ícones tocáveis (a partir do zoom 15)
   homePlaces?.remove();
   homePlaces = placesLayer(S.maps.home, showPlaceCard);
+  placesFilterControl(document.getElementById('map-home'), homePlaces);
 }
 
 /** Cartão do local tocado no mapa: escolher como destino ou como embarque. */
