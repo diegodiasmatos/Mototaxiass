@@ -916,7 +916,8 @@ function renderQuotes(r) {
     `📍 ${escapeHtml(S.origin.text)}<br>🏁 ${escapeHtml(S.dest.text)}<br>` +
     `Distância: <b>${fmt.dist(q0.distance_m)}</b> · Tempo estimado: <b>${fmt.dur(q0.duration_s)}</b>` +
     ` · ${procedencia}${aviso}` +
-    `<br>🏍️ ${r.online_drivers} mototaxista(s) próximos disponíveis`;
+    `<br>🏍️ ${r.online_drivers} mototaxista(s) próximos disponíveis` +
+    `<br><a class="gmaps-link" href="${googleMapsDirUrl(S.dest, S.origin)}" target="_blank" rel="noopener">🗺️ Ver o trajeto no Google Maps</a>`;
 
   const DESC = {
     economica: 'Para o dia a dia, o menor preço',
@@ -1112,7 +1113,9 @@ function renderRide() {
       <span class="chip soft">${PAY_PT[r.payment_method]}</span>
       <span class="chip yellow">${fmt.money(r.price_cents)}</span>
     </div>
-    <div class="mt"><span class="gps-chip">🛰️ GPS</span></div>`;
+    <div class="mt"><span class="gps-chip">🛰️ GPS</span></div>
+    ${['requested', 'accepted', 'in_progress'].includes(r.status)
+      ? `<a class="btn btn-navy mt" href="${googleMapsDirUrl(r.dest, r.origin)}" target="_blank" rel="noopener">🗺️ Ver o trajeto no Google Maps</a>` : ''}`;
   setGpsState(S.gps.state, S.gps.state === 'ok' ? `GPS ativo (±${Math.round(S.gps.accuracy || 0)} m)`
     : S.gps.state === 'weak' ? 'Sinal fraco' : 'GPS indisponível');
 

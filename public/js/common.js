@@ -1854,3 +1854,12 @@ function bindProfilePhoto({ root, getUser, maxMb, onChange }) {
   paint();
   return paint;
 }
+
+/* ---------- Google Maps (aplicativo do celular) ----------
+   O mesmo recurso do botão "Navegar" do mototaxista: abre o app do Google
+   Maps (ou o site, no computador) com o trajeto. Não usa chave nem cota. */
+function googleMapsDirUrl(dest, origin) {
+  const p = new URLSearchParams({ api: '1', destination: `${dest.lat},${dest.lng}`, travelmode: 'driving' });
+  if (origin) p.set('origin', `${origin.lat},${origin.lng}`);
+  return `https://www.google.com/maps/dir/?${p}`;
+}
