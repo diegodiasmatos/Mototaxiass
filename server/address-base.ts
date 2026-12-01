@@ -377,9 +377,15 @@ export function searchBase(q: string, limit = 8): BaseHit[] {
   // (é o que faz "hospital" listar hospitais e "mecanica" achar oficinas)
   const where = effective.map(() =>
     "(norm LIKE '%' || ? || '%' OR IFNULL(tags,'') LIKE '%' || ? || '%')").join(' AND ');
+  // o banco já ordena (nome começando pelo termo → termo no nome → só na
+  // categoria): com milhares de locais, o corte não pode esconder o melhor
+  const nameAll = effective.map(() => "norm LIKE '%' || ? || '%'").join(' AND ');
   let rows = (db.prepare(
     `SELECT kind, name, norm, tags, detail, lat, lng, source FROM local_addresses
-     WHERE ${where} LIMIT 80`).all(...effective.flatMap(t => [t, t])) as any[])
+     WHERE ${where}
+     ORDER BY CASE WHEN norm LIKE ? || '%' THEN 0 WHEN norm LIKE '% ' || ? || '%' THEN 1
+       WHEN ${nameAll} THEN 2 ELSE 3 END, length(norm)
+     LIMIT 200`).all(...effective.flatMap(t => [t, t]), effective[0], effective[0], ...effective) as any[])
     .filter(r => !isVaguePlace(r.kind, r.name, r.detail, r.source));
 
   // nada na busca exata? tenta tolerando erro de digitação
@@ -409,6 +415,9 @@ export function searchBase(q: string, limit = 8): BaseHit[] {
     if (!houseNumber && nameHit && r.kind === 'bairro') score += 30;
     if (!houseNumber && nameHit && r.kind === 'local') score += 18;
     if (r.kind === 'local') score += 5;                     // POI é mais específico
+    // termo no começo de uma palavra do nome ("otica" → "Ótica Visão", não "Boticário")
+    const nameWords = r.norm.split(/[^a-z0-9]+/);
+    if (effective.every(t => nameWords.some((w: string) => w.startsWith(t)))) score += 20;
     score -= r.norm.length / 50;                            // nomes curtos primeiro
     return { r, score };
   }).sort((a, b) => b.score - a.score);
