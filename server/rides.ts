@@ -554,6 +554,27 @@ export const rideRoutes: Route[] = [
     json(res, 200, { results: await searchAddress(q, cleanSession(query.get('session')), deep), deep });
   }),
 
+  /**
+   * Estabelecimentos da base dentro da área visível do mapa, para os ícones
+   * tocáveis (o passageiro toca e escolhe como destino ou embarque).
+   */
+  route('GET /api/geo/map-places', 'any', async ({ res, query, ip }) => {
+    if (!rateLimit(`mapplaces:${ip}`, 120, 60_000)) throw new ApiError(429, 'Aguarde um instante.');
+    const s = reqNum(query.get('s'), 's'), w = reqNum(query.get('w'), 'w');
+    const n = reqNum(query.get('n'), 'n'), e = reqNum(query.get('e'), 'e');
+    if (s >= n || w >= e || Math.abs(s) > 90 || Math.abs(n) > 90 || Math.abs(w) > 180 || Math.abs(e) > 180) {
+      throw new ApiError(400, 'Área inválida.');
+    }
+    // área grande demais (mapa afastado): sem ícones, só polui e pesa
+    if (n - s > 0.08 || e - w > 0.08) { json(res, 200, { places: [], too_wide: true }); return; }
+    const { placesInBox } = await import('./address-base.ts');
+    const cityName = getSetting('city_name').split('-')[0].trim();
+    const places = placesInBox(s, w, n, e).map(p => ({
+      ...p, text: [p.name, p.detail, cityName].filter(Boolean).join(', '),
+    }));
+    json(res, 200, { places });
+  }),
+
   /** Pontos de referência e bairros para sugerir antes de digitar (só dados reais da base). */
   route('GET /api/geo/suggestions', 'any', ({ res }) => {
     json(res, 200, searchSuggestions());

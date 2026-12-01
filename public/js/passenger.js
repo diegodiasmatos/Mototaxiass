@@ -427,10 +427,50 @@ function centerOnMe(map) {
 
 /* ================= tela inicial ================= */
 let homeMarkers = [];
+let homePlaces = null;
 function initHomeMap() {
   if (S.maps.home) return;
   S.maps.home = makeMap('map-home', S.config.center, 14);
   addMapTools('map-home', S.maps.home, true);
+  // estabelecimentos da base como ícones tocáveis (a partir do zoom 15)
+  homePlaces?.remove();
+  homePlaces = placesLayer(S.maps.home, showPlaceCard);
+}
+
+/** Cartão do local tocado no mapa: escolher como destino ou como embarque. */
+function showPlaceCard(p) {
+  if (S.pickingOnMap) return;                  // ajustando um ponto: o toque é do ajuste
+  const host = document.getElementById('map-home');
+  if (!host) return;
+  host.querySelector('.place-card')?.remove();
+  const [ico, color] = PLACE_ICONS[p.cat] || PLACE_ICONS.outro;
+  const card = document.createElement('div');
+  card.className = 'place-card';
+  card.innerHTML = `
+    <div class="pc-head">
+      <span class="pc-ico" style="background:${color}">${ico}</span>
+      <div>
+        <div class="pc-title">${escapeHtml(p.name)}</div>
+        ${p.detail ? `<div class="pc-sub">${escapeHtml(p.detail)}</div>` : ''}
+      </div>
+      <button class="pc-close" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <div class="pc-actions">
+      <button class="btn btn-outline btn-sm" type="button" data-origin>Embarcar aqui</button>
+      <button class="btn btn-primary btn-sm" type="button" data-dest>Ir para cá</button>
+    </div>`;
+  host.appendChild(card);
+  const point = { lat: p.lat, lng: p.lng, text: p.text };
+  const choose = which => {
+    card.remove();
+    if (which === 'origin') { S.origin = point; S.originConfirmed = true; $('#in-origin').value = p.text; }
+    else { S.dest = point; S.destConfirmed = true; $('#in-dest').value = p.text; }
+    placeHomePin(point, which);
+    toast(`${which === 'origin' ? 'Embarque' : 'Destino'}: ${p.name}`, 'ok');
+  };
+  $('.pc-close', card).onclick = () => card.remove();
+  $('[data-origin]', card).onclick = () => choose('origin');
+  $('[data-dest]', card).onclick = () => choose('dest');
 }
 
 // Se o Mapbox for recusado em tempo de execução, refaz os mapas no OpenStreetMap
@@ -588,10 +628,12 @@ function startNumberAdjust(which, p) {
       border:1px solid rgba(255,255,255,.5);background:transparent;color:inherit;cursor:pointer">
       Usar assim mesmo</button>`;
   host.appendChild(hint);
+  host.classList.add('picking-point');
 
   const done = (lat, lng, adjusted) => {
     map.off('click', onClick);
     hint.remove();
+    host.classList.remove('picking-point');
     finish(lat, lng, adjusted);
   };
   const onClick = e => done(e.latlng.lat, e.latlng.lng, true);

@@ -659,6 +659,54 @@ async function _initMapsImpl(config) {
 
 /* ---------- adaptador Google com a mesma interface do Leaflet ---------- */
 
+/**
+ * Visual do mapa do Google no tema do app (escuro ou claro). Os ícones de
+ * comércio do próprio Google saem: não respondem ao toque e duplicariam os
+ * locais da nossa base, que aparecem como ícones tocáveis (placesLayer).
+ * Ônibus/trem também saem (não há na cidade e só poluem).
+ */
+const GMAP_HIDE = [
+  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+];
+const GMAP_STYLES = {
+  dark: [
+    { elementType: 'geometry', stylers: [{ color: '#1b1b22' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: '#a3a3ad' }] },
+    { elementType: 'labels.text.stroke', stylers: [{ color: '#111116' }] },
+    { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#3a3a44' }] },
+    { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#d8d8de' }] },
+    { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#202028' }] },
+    { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#1c2b22' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2c2c36' }] },
+    { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#18181e' }] },
+    { featureType: 'road.arterial', elementType: 'geometry', stylers: [{ color: '#34343f' }] },
+    { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#4a4636' }] },
+    { featureType: 'road.highway', elementType: 'labels.text.fill', stylers: [{ color: '#d6cfae' }] },
+    { featureType: 'road.local', elementType: 'labels.text.fill', stylers: [{ color: '#8b8b96' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f1d2b' }] },
+    { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#4b6478' }] },
+    ...GMAP_HIDE,
+  ],
+  light: [
+    { elementType: 'geometry', stylers: [{ color: '#f3f4f6' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: '#55555f' }] },
+    { elementType: 'labels.text.stroke', stylers: [{ color: '#ffffff' }] },
+    { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#eceef2' }] },
+    { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#dcefdf' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
+    { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#e1e3e8' }] },
+    { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#fde9a6' }] },
+    { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#f1d27a' }] },
+    { featureType: 'road.local', elementType: 'labels.text.fill', stylers: [{ color: '#7a7a85' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c9dff2' }] },
+    ...GMAP_HIDE,
+  ],
+};
+const gmapStyle = () => GMAP_STYLES[currentTheme()] || GMAP_STYLES.dark;
+
 function googleMapAdapter(el, center, zoom) {
   const gm = window.google.maps;
   const map = new gm.Map(el, {
@@ -668,7 +716,12 @@ function googleMapAdapter(el, center, zoom) {
     gestureHandling: 'greedy',     // um dedo arrasta o mapa, como nos outros provedores
     clickableIcons: false,         // o toque marca o ponto; não abre o balão do Google
     keyboardShortcuts: false,
+    styles: gmapStyle(),
+    backgroundColor: currentTheme() === 'light' ? '#f3f4f6' : '#1b1b22',
   });
+  // o mapa acompanha a troca de tema do app
+  const onTheme = () => map.setOptions({ styles: gmapStyle() });
+  document.addEventListener('vairo-theme', onTheme);
   const clickHandlers = new Map();
   // o Google cobra por carregamento de mapa: o servidor conta e, no teto do mês, passa para o OpenStreetMap
   api('/api/geo/mapload', { method: 'POST' }).catch(() => { });
@@ -698,7 +751,7 @@ function googleMapAdapter(el, center, zoom) {
       const l = clickHandlers.get(fn);
       if (l) { l.remove(); clickHandlers.delete(fn); }
     },
-    remove() { gm.event.clearInstanceListeners(map); el.replaceChildren(); },
+    remove() { document.removeEventListener('vairo-theme', onTheme); gm.event.clearInstanceListeners(map); el.replaceChildren(); },
   };
 }
 
@@ -763,7 +816,15 @@ function mapboxAdapter(el, center, zoom) {
 
   // rotas e círculos só podem entrar depois que o estilo carrega
   let ready = false, queue = [];
-  map.once('load', () => { ready = true; queue.forEach(fn => fn()); queue = []; });
+  map.once('load', () => {
+    // ícones de comércio do próprio Mapbox saem: os da nossa base são os tocáveis
+    try {
+      for (const l of map.getStyle().layers) {
+        if (/poi-label|transit/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
+      }
+    } catch { /* estilo sem essas camadas */ }
+    ready = true; queue.forEach(fn => fn()); queue = [];
+  });
   map.on('error', e => {
     const status = e?.error?.status;
     if (status === 401 || status === 403) {
@@ -904,6 +965,156 @@ function emojiMarker(map, lat, lng, emoji, title = '') {
     title,
     icon: L.divIcon({ className: 'marker-moto', html: emoji, iconSize: [26, 26], iconAnchor: [13, 13] }),
   }).addTo(map);
+}
+
+/* ---------- locais da base no mapa (ícones tocáveis) ---------- */
+
+/** Ícone e cor de cada categoria (a categoria vem do servidor). */
+const PLACE_ICONS = {
+  saude: ['🏥', '#e11d48'], farmacia: ['💊', '#16a34a'], mercado: ['🛒', '#ea580c'],
+  padaria: ['🥖', '#b45309'], comida: ['🍔', '#f97316'], combustivel: ['⛽', '#0f766e'],
+  educacao: ['🎓', '#2563eb'], religiao: ['⛪', '#7c3aed'], banco: ['🏦', '#0369a1'],
+  hotel: ['🛏️', '#9333ea'], oficina: ['🔧', '#475569'], academia: ['🏋️', '#dc2626'],
+  beleza: ['💇', '#db2777'], publico: ['🏛️', '#1d4ed8'], lazer: ['🌳', '#15803d'],
+  servicos: ['💼', '#64748b'], loja: ['🛍️', '#c026d3'], outro: ['📍', '#6b7280'],
+};
+
+/** Retângulo visível do mapa, em qualquer provedor. */
+function mapBox(map) {
+  try {
+    if (map._provider === 'google') {
+      const b = map._google.getBounds();
+      if (!b) return null;
+      const sw = b.getSouthWest(), ne = b.getNorthEast();
+      return { s: sw.lat(), w: sw.lng(), n: ne.lat(), e: ne.lng() };
+    }
+    const b = map._provider === 'mapbox' ? map._mapbox.getBounds() : map.getBounds();
+    return { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() };
+  } catch { return null; }
+}
+
+/** Zoom na escala do Leaflet/Google (o Mapbox fica 1 abaixo). */
+function mapZoomLevel(map) {
+  return map._provider === 'mapbox' ? map._mapbox.getZoom() + 1 : map.getZoom();
+}
+
+/** Chama `fn` quando o mapa para de se mover; devolve a função que desliga. */
+function onMapMoved(map, fn) {
+  if (map._provider === 'google') { const l = map._google.addListener('idle', fn); return () => l.remove(); }
+  if (map._provider === 'mapbox') { map._mapbox.on('moveend', fn); return () => map._mapbox.off('moveend', fn); }
+  map.on('moveend', fn); return () => map.off('moveend', fn);
+}
+
+/** Elemento do ícone: bolinha colorida com o símbolo e, de perto, o nome. */
+function placeChipEl(p, withLabel, onPick) {
+  const [ico, color] = PLACE_ICONS[p.cat] || PLACE_ICONS.outro;
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'place-chip';
+  el.setAttribute('aria-label', p.name);
+  el.title = p.name;
+  const dot = document.createElement('span');
+  dot.className = 'pc-ico';
+  dot.style.background = color;
+  dot.textContent = ico;
+  el.appendChild(dot);
+  if (withLabel) {
+    const name = document.createElement('span');
+    name.className = 'pc-name';
+    name.textContent = p.name;              // texto puro: o nome vem da base, nunca vira HTML
+    el.appendChild(name);
+  }
+  const stop = e => e.stopPropagation();
+  el.addEventListener('mousedown', stop);
+  el.addEventListener('touchstart', stop, { passive: true });
+  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onPick(p); });
+  return el;
+}
+
+/** Um ícone tocável no mapa, em qualquer provedor; devolve { remove }. */
+let _GooglePlaceOverlay = null;
+function placeIcon(map, p, el) {
+  if (map._provider === 'google') {
+    const gm = window.google.maps;
+    if (!_GooglePlaceOverlay) {
+      _GooglePlaceOverlay = class extends gm.OverlayView {
+        constructor(pos, node) { super(); this.pos = pos; this.node = node; }
+        onAdd() {
+          // camada que recebe toques; o toque no ícone não vira "marcar ponto" no mapa
+          gm.OverlayView.preventMapHitsAndGesturesFrom(this.node);
+          this.getPanes().overlayMouseTarget.appendChild(this.node);
+        }
+        draw() {
+          const pt = this.getProjection()?.fromLatLngToDivPixel(new gm.LatLng(this.pos.lat, this.pos.lng));
+          if (!pt) return;
+          this.node.style.left = `${pt.x}px`;
+          this.node.style.top = `${pt.y}px`;
+        }
+        onRemove() { this.node.remove(); }
+      };
+    }
+    el.style.position = 'absolute';
+    const ov = new _GooglePlaceOverlay({ lat: p.lat, lng: p.lng }, el);
+    ov.setMap(map._google);
+    return { remove() { ov.setMap(null); } };
+  }
+  if (map._provider === 'mapbox') {
+    const m = new window.mapboxgl.Marker({ element: el, anchor: 'top-left', offset: [-13, -13] })
+      .setLngLat([p.lng, p.lat]).addTo(map._mapbox);
+    return { remove() { m.remove(); } };
+  }
+  const m = L.marker([p.lat, p.lng], {
+    icon: L.divIcon({ className: 'place-chip-wrap', html: el, iconSize: [26, 26], iconAnchor: [13, 13] }),
+    keyboard: false,
+  }).addTo(map);
+  return { remove() { m.remove(); } };
+}
+
+/**
+ * Camada de locais: busca os estabelecimentos da área visível quando o mapa
+ * para, a partir do zoom 15 (antes disso ficaria poluído). De perto (17+)
+ * mostra também o nome. Tocar num ícone chama `onPick(local)`.
+ */
+function placesLayer(map, onPick, opts = {}) {
+  if (!map) return { refresh() { }, remove() { } };
+  const minZoom = opts.minZoom ?? 15, labelZoom = opts.labelZoom ?? 17;
+  const shown = new Map();                      // chave → { remove }
+  let labels = null, seq = 0, timer = null, off = null, alive = true;
+
+  const clear = () => { shown.forEach(h => h.remove()); shown.clear(); };
+  const load = async () => {
+    if (!alive) return;
+    const z = mapZoomLevel(map);
+    const box = mapBox(map);
+    if (!box || z < minZoom) { clear(); return; }
+    const my = ++seq;
+    let list;
+    try {
+      const q = `s=${box.s.toFixed(5)}&w=${box.w.toFixed(5)}&n=${box.n.toFixed(5)}&e=${box.e.toFixed(5)}`;
+      list = (await api(`/api/geo/map-places?${q}`)).places || [];
+    } catch { return; }                         // sem rede: mantém o que já está no mapa
+    if (!alive || my !== seq) return;           // o mapa já mudou de novo
+    const withLabel = mapZoomLevel(map) >= labelZoom;
+    if (withLabel !== labels) { clear(); labels = withLabel; }
+    const keep = new Set();
+    for (const p of list) {
+      const key = `${p.lat.toFixed(6)},${p.lng.toFixed(6)}|${p.name}`;
+      keep.add(key);
+      if (!shown.has(key)) shown.set(key, placeIcon(map, p, placeChipEl(p, withLabel, onPick)));
+    }
+    for (const [key, h] of shown) if (!keep.has(key)) { h.remove(); shown.delete(key); }
+  };
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
+  off = onMapMoved(map, schedule);
+  schedule();
+  return {
+    refresh: schedule,
+    remove() {
+      alive = false; clearTimeout(timer);
+      try { off?.(); } catch { /* mapa já destruído */ }
+      try { clear(); } catch { /* idem */ }
+    },
+  };
 }
 
 /** geometry: [[lng,lat],...] (GeoJSON) */
@@ -1156,6 +1367,7 @@ function applyTheme(theme) {
   else delete document.documentElement.dataset.theme;
   try { localStorage.setItem('vairo-theme', theme); } catch { /* modo privado */ }
   $('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#101014');
+  document.dispatchEvent(new CustomEvent('vairo-theme', { detail: theme }));
   const btn = $('#btn-theme');
   if (btn) {
     // no escuro o botão mostra o sol (como na referência); no claro, a lua

@@ -731,6 +731,45 @@ test('estabelecimento manual: cadastrar, aparecer na busca e remover', async () 
     { name: 'X', lat: -24.41, lng: -53.52 })).status, 403);
 });
 
+test('mapa: locais da área visível com categoria, sem coordenadas no texto e sem nomes vagos', async () => {
+  const add = await adm.req('POST', '/api/admin/places', {
+    name: 'Farmácia do Mapa', tags: 'farmacia drogaria', detail: '-24.4160, -53.5220', lat: -24.4160, lng: -53.5220,
+  });
+  assert.equal(add.status, 200);
+  const box = 's=-24.4200&w=-53.5260&n=-24.4120&e=-53.5180';
+  const r = await pax.req('GET', `/api/geo/map-places?${box}`);
+  assert.equal(r.status, 200);
+  const f = r.data.places.find((p: any) => p.name === 'Farmácia do Mapa');
+  assert.ok(f, 'o local cadastrado aparece no mapa');
+  assert.equal(f.cat, 'farmacia');
+  assert.equal(f.detail, null);                                   // coordenadas não viram endereço
+  assert.ok(!/-24[.,]4160/.test(f.text), f.text);
+  // nada fora do retângulo pedido
+  assert.ok(r.data.places.every((p: any) => p.lat >= -24.42 && p.lat <= -24.412 && p.lng >= -53.526 && p.lng <= -53.518));
+  // casa particular / nome vago (escondidos na busca) também não aparecem no mapa
+  assert.ok(!r.data.places.some((p: any) => /^Casa do Zezinho$|^Escola$/.test(p.name)));
+  // mapa muito afastado: sem ícones
+  const wide = await pax.req('GET', '/api/geo/map-places?s=-24.6&w=-53.8&n=-24.2&e=-53.3');
+  assert.equal(wide.status, 200);
+  assert.equal(wide.data.places.length, 0);
+  // área inválida é recusada
+  assert.equal((await pax.req('GET', '/api/geo/map-places?s=1&w=1&n=0&e=0')).status, 400);
+  // só com login
+  assert.equal((await actor().req('GET', `/api/geo/map-places?${box}`)).status, 401);
+  await adm.req('DELETE', `/api/admin/places/${add.data.id}`);
+});
+
+test('mapa: categoria do ícone pelo nome e palavras-chave', async () => {
+  const { placeCategory } = await import('../server/address-base.ts');
+  assert.equal(placeCategory('Supermercado Bom Preço', null), 'mercado');
+  assert.equal(placeCategory('121 Smart Shop', 'mercado supermercado mercadinho'), 'mercado');
+  assert.equal(placeCategory('Posto de Saúde Central', null), 'saude');      // saúde vence "posto"
+  assert.equal(placeCategory('Auto Posto Ipiranga', null), 'combustivel');
+  assert.equal(placeCategory('Igreja Matriz', null), 'religiao');
+  assert.equal(placeCategory('2gs Assessoria e Contabilidade', 'contabilidade contador escritorio'), 'servicos');
+  assert.equal(placeCategory('Fulano Ltda', null), 'outro');
+});
+
 test('local cadastrado só por coordenadas: o passageiro vê o nome, nunca os números', async () => {
   const add = await adm.req('POST', '/api/admin/places', {
     name: 'Padaria Coordenada', detail: '-24.4150, -53.5210', lat: -24.4150, lng: -53.5210,
