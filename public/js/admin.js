@@ -1424,8 +1424,17 @@ async function secSettings() {
       </div>
     </div>`;
 
+  const me = await api('/api/me').catch(() => null);
   main().innerHTML = `
     <h2 class="mb">⚙️ Configurações</h2>
+    <div class="card">
+      <h3>👤 Minha conta (administrador)</h3>
+      <p class="muted mb">E-mail de acesso: <b id="acc-email">${escapeHtml(me?.user?.email || '—')}</b></p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn btn-outline btn-sm" type="button" id="acc-email-btn">Trocar e-mail</button>
+        <button class="btn btn-outline btn-sm" type="button" id="acc-pw-btn">Trocar senha</button>
+      </div>
+    </div>
     <div class="card">
       <h3>Plataforma</h3>
       <div class="grid2">
@@ -1523,6 +1532,10 @@ async function secSettings() {
   };
   ['#nt-on', '#nt-pct', '#nt-start', '#nt-end'].forEach(sel => $(sel).addEventListener('input', ntEx));
   ntEx();
+
+  $('#acc-email-btn').onclick = () => openChangeEmail($('#acc-email').textContent,
+    email => { $('#acc-email').textContent = email; });
+  $('#acc-pw-btn').onclick = openChangePassword;
 
   $('#st-save').onclick = () => withLoading($('#st-save'), async () => {
     const faresBody = $$('[data-fare]').map(card => ({
