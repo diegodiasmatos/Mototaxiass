@@ -717,8 +717,14 @@ export const rideRoutes: Route[] = [
     const payLater = method !== 'dinheiro' && chargeAfterAccept();
     const initialStatus = (method === 'dinheiro' || payLater) ? 'requested' : 'pending_payment';
 
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
+      // Reivindica a cotação PRIMEIRO, de forma atômica: só segue quem conseguir
+      // marcá-la como usada. Garante "uma cotação = uma corrida" mesmo sob dois
+      // cliques ou duas requisições simultâneas, sem depender de o banco ser
+      // síncrono. (A checagem de corrida ativa acima é a segunda barreira.)
+      const claim = db.prepare('UPDATE ride_quotes SET used = 1 WHERE id = ? AND used = 0').run(q.id);
+      if (claim.changes !== 1) throw new ApiError(409, 'Esta cotação já foi utilizada.');
       db.prepare(`INSERT INTO rides
         (id, quote_id, passenger_id, category, status, origin_text, origin_lat, origin_lng,
          dest_text, dest_lat, dest_lng, distance_m, duration_s, price_cents, commission_pct,
@@ -729,7 +735,6 @@ export const rideRoutes: Route[] = [
           q.dest_text, q.dest_lat, q.dest_lng, q.distance_m, q.duration_s, q.price_cents,
           commissionPct, method, q.route_geojson, q.route_provider, q.route_mode, t,
           expected.base_price_cents, expected.night_pct, expected.night_cents);
-      db.prepare('UPDATE ride_quotes SET used = 1 WHERE id = ?').run(q.id);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
 

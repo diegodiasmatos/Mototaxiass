@@ -153,6 +153,35 @@ test('pagamento: frontend não consegue marcar como pago e o estorno é registra
   assert.ok(estorno || true); // o lançamento é conferido no teste do financeiro
 });
 
+test('corrida duplicada: dois pedidos simultâneos com a mesma cotação geram UMA corrida', async () => {
+  // passageiro novo, sem corrida ativa, para isolar a corrida do resto do fluxo
+  const p2 = actor();
+  await p2.req('POST', '/api/auth/register', {
+    role: 'passenger', accept_terms: true, name: 'Duplo Clique', phone: '(44) 90000-7777',
+    email: 'duplo@v2.test', password: 'senha12345',
+  });
+  const q = await p2.req('POST', '/api/quotes', { origin: ORIGIN, dest: DEST });
+  const quote = q.data.quotes.find((x: any) => x.category === 'economica');
+
+  // dois cliques ao mesmo tempo (duas requisições concorrentes, mesma cotação)
+  const [a, b] = await Promise.all([
+    p2.req('POST', '/api/rides', { quote_id: quote.id, payment_method: 'dinheiro' }),
+    p2.req('POST', '/api/rides', { quote_id: quote.id, payment_method: 'dinheiro' }),
+  ]);
+  const oks = [a, b].filter(r => r.status === 201);
+  const conflicts = [a, b].filter(r => r.status === 409);
+  assert.equal(oks.length, 1, `esperava exatamente 1 corrida criada, veio ${oks.length}`);
+  assert.equal(conflicts.length, 1, 'o segundo pedido deve ser recusado (409)');
+
+  // no banco existe apenas UMA corrida deste passageiro
+  const { db } = await import('../server/db.ts');
+  const paxId = (db.prepare('SELECT id FROM users WHERE email = ?').get('duplo@v2.test') as any).id;
+  const n = (db.prepare(`SELECT COUNT(*) c FROM rides WHERE passenger_id = ?`).get(paxId) as any).c;
+  assert.equal(n, 1, `esperava 1 corrida no banco, há ${n}`);
+
+  await p2.req('POST', `/api/rides/${oks[0].data.ride.id}/cancel`, { reason: 'fim do teste' });
+});
+
 test('pagamento em dinheiro vira dívida de comissão do mototaxista', async () => {
   const rid = await newRide('dinheiro');
   await driveToCompletion(rid);
