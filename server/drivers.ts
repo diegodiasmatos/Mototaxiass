@@ -138,7 +138,16 @@ export const driverRoutes: Route[] = [
       throw new ApiError(409, 'Cadastro já enviado. Aguarde a análise.');
     }
 
-    const birth = reqStr(b.birth_date, 'data de nascimento', 12);
+    // datas: AAAA-MM-DD (app atual) ou DD/MM/AAAA; ano sempre com 4 dígitos
+    const normDate = (v: unknown, what: string): string => {
+      const s = typeof v === 'string' ? v.trim() : '';
+      if (!s) throw new ApiError(400, `Campo obrigatório: ${what}.`);
+      const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+      if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      throw new ApiError(400, `Data inválida: ${what}. Use o formato DD/MM/AAAA, com o ano de 4 números.`);
+    };
+    const birth = normDate(b.birth_date, 'data de nascimento');
     // requisitos do condutor: idade, CNH válida, tempo de habilitação, categoria A com EAR.
     // Os limites ficam nas configurações da central (confira a lei e as regras do município).
     const parseDate = (v: string, what: string) => {
@@ -158,9 +167,13 @@ export const driverRoutes: Route[] = [
     if (minAge > 0 && yearsSince(birthD) < minAge) {
       throw new ApiError(400, `É preciso ter pelo menos ${minAge} anos para trabalhar como mototaxista.`);
     }
-    const cnhExpiry = reqStr(b.cnh_expiry, 'validade da CNH', 12);
-    if (parseDate(cnhExpiry, 'validade da CNH').getTime() < now() - 86400_000) {
+    const cnhExpiry = normDate(b.cnh_expiry, 'validade da CNH');
+    const cnhExpD = parseDate(cnhExpiry, 'validade da CNH');
+    if (cnhExpD.getTime() < now() - 86400_000) {
       throw new ApiError(400, 'A CNH informada está vencida. Renove antes de se cadastrar.');
+    }
+    if (cnhExpD.getUTCFullYear() > new Date(now()).getUTCFullYear() + 15) {
+      throw new ApiError(400, 'Data inválida: validade da CNH. Confira o ano.');
     }
     // A data da 1ª habilitação não é mais pedida no cadastro: o tempo de
     // habilitação é conferido pela central na foto da CNH. Se um app antigo
@@ -174,11 +187,18 @@ export const driverRoutes: Route[] = [
     }
     const declCourse = b.decl_course === true ? 1 : 0;
     const address = reqStr(b.address, 'endereço', 300);
-    const plate = reqStr(b.moto_plate, 'placa', 10).toUpperCase();
+    const plate = reqStr(b.moto_plate, 'placa', 12).toUpperCase().replace(/\s+/g, '');
     if (!/^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/.test(plate)) throw new ApiError(400, 'Placa inválida (padrão ABC-1D23 ou ABC-1234).');
     const brand = reqStr(b.moto_brand, 'marca', 40);
     const model = reqStr(b.moto_model, 'modelo', 60);
-    const year = reqStr(b.moto_year, 'ano', 6);
+    // ano da moto: "2022" ou como no CRLV, fabricação/modelo "2021/2022"
+    const yearIn = reqStr(b.moto_year, 'ano da moto', 20).replace(/\s+/g, '').replace(/[-\\]/g, '/');
+    const ym = /^(\d{4})(?:\/(\d{4}))?$/.exec(yearIn);
+    const maxYear = new Date(now()).getUTCFullYear() + 1;
+    if (!ym || [ym[1], ym[2]].some(y => y && (+y < 1950 || +y > maxYear))) {
+      throw new ApiError(400, 'Ano da moto inválido. Use 4 números (ex.: 2022) ou fabricação/modelo como no CRLV (ex.: 2021/2022).');
+    }
+    const year = ym[2] ? `${ym[1]}/${ym[2]}` : ym[1];
     const color = reqStr(b.moto_color, 'cor', 30);
     for (const kind of DOC_KINDS) {
       if (!b.documents?.[kind]) throw new ApiError(400, `Documento obrigatório pendente: ${kind.toUpperCase()}.`);

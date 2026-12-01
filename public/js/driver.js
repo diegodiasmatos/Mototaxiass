@@ -228,6 +228,28 @@ function bindNav() {
 }
 
 /* ================= wizard de cadastro ================= */
+/**
+ * Datas digitadas como DD/MM/AAAA (teclado numérico). O campo de data nativo
+ * de alguns Android aceitava ano com 5 ou 6 dígitos ("20270") e o cadastro
+ * era recusado com "campo muito longo".
+ */
+function maskDateInput(el) {
+  el.addEventListener('input', () => {
+    const d = el.value.replace(/\D/g, '').slice(0, 8);
+    el.value = d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`
+      : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+  });
+}
+/** "30/04/2027" → "2027-04-30"; erro em português quando não for uma data real. */
+function brDateToIso(v, what) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((v || '').trim());
+  if (!m) throw new Error(`${what}: digite no formato DD/MM/AAAA (ex.: 30/04/2027), com o ano de 4 números.`);
+  const [, dd, mm, yyyy] = m;
+  const dt = new Date(Date.UTC(+yyyy, +mm - 1, +dd));
+  if (dt.getUTCDate() !== +dd || dt.getUTCMonth() !== +mm - 1) throw new Error(`${what}: essa data não existe. Confira dia e mês.`);
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function bindApply() {
   const steps = [1, 2, 3];
   const show = n => {
@@ -235,6 +257,7 @@ function bindApply() {
     $$('#apply-progress span').forEach((s, i) => s.classList.toggle('done', i < n));
   };
   show(1);
+  maskDateInput($('#ap-birth')); maskDateInput($('#ap-cnh-exp'));
 
   const slots = [['profile', 'slot-profile', 'file-profile'], ['cnh', 'slot-cnh', 'file-cnh'],
     ['crlv', 'slot-crlv', 'file-crlv'], ['selfie', 'slot-selfie', 'file-selfie']];
@@ -261,6 +284,10 @@ function bindApply() {
 
   $('#ap-next-1').onclick = () => {
     if (!$('#ap-birth').value || !$('#ap-address').value.trim()) { toast('Preencha todos os campos.', 'err'); return; }
+    try {
+      const y = +brDateToIso($('#ap-birth').value, 'Data de nascimento').slice(0, 4);
+      if (y < 1900 || y > new Date().getFullYear()) throw new Error('Data de nascimento: confira o ano.');
+    } catch (e) { toast(e.message, 'err'); return; }
     if (!S.files.profile) { toast('Envie sua foto de perfil.', 'err'); return; }
     show(2);
   };
@@ -269,12 +296,28 @@ function bindApply() {
     for (const id of ['ap-brand', 'ap-model', 'ap-year', 'ap-color', 'ap-plate']) {
       if (!$(`#${id}`).value.trim()) { toast('Preencha todos os dados da moto.', 'err'); return; }
     }
+    // ano: 2022 ou fabricação/modelo como no CRLV (2021/2022)
+    const yr = $('#ap-year').value.replace(/\s+/g, '').replace(/-/g, '/');
+    const ym = /^(\d{4})(?:\/(\d{4}))?$/.exec(yr);
+    const maxY = new Date().getFullYear() + 1;
+    if (!ym || [ym[1], ym[2]].some(y => y && (+y < 1950 || +y > maxY))) {
+      toast('Ano da moto: use 4 números (ex.: 2022) ou fabricação/modelo como no CRLV (ex.: 2021/2022).', 'err'); return;
+    }
+    $('#ap-year').value = yr;
+    const pl = $('#ap-plate').value.toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/.test(pl)) { toast('Placa inválida. Use o padrão ABC1D23 (Mercosul) ou ABC-1234.', 'err'); return; }
     show(3);
   };
   $('#ap-back-3').onclick = () => show(2);
 
   $('#ap-submit').onclick = async () => {
     if (!$('#ap-cnh-exp').value) { toast('Informe a validade da CNH.', 'err'); return; }
+    let cnhExpIso;
+    try {
+      cnhExpIso = brDateToIso($('#ap-cnh-exp').value, 'Validade da CNH');
+      if (new Date(cnhExpIso + 'T23:59:59') < new Date()) throw new Error('A CNH informada está vencida. Confira a data ou renove a CNH antes de se cadastrar.');
+      if (+cnhExpIso.slice(0, 4) > new Date().getFullYear() + 15) throw new Error('Validade da CNH: confira o ano.');
+    } catch (e) { toast(e.message, 'err'); return; }
     if (!$('#ap-decl-ear').checked) { toast('Confirme que sua CNH é categoria A com EAR.', 'err'); return; }
     for (const k of ['cnh', 'crlv', 'selfie']) {
       if (!S.files[k]) { toast(`Documento pendente: ${k.toUpperCase()}.`, 'err'); return; }
@@ -287,14 +330,14 @@ function bindApply() {
       await api('/api/driver/apply', {
         method: 'POST',
         body: {
-          birth_date: $('#ap-birth').value,
+          birth_date: brDateToIso($('#ap-birth').value, 'Data de nascimento'),
           address: $('#ap-address').value.trim(),
           moto_brand: $('#ap-brand').value.trim(),
           moto_model: $('#ap-model').value.trim(),
           moto_year: $('#ap-year').value.trim(),
           moto_color: $('#ap-color').value.trim(),
           moto_plate: $('#ap-plate').value.trim().toUpperCase(),
-          cnh_expiry: $('#ap-cnh-exp').value,
+          cnh_expiry: cnhExpIso,
           decl_cat_a_ear: $('#ap-decl-ear').checked, decl_course: $('#ap-decl-course').checked,
           documents: { cnh: S.files.cnh, crlv: S.files.crlv, selfie: S.files.selfie },
         },

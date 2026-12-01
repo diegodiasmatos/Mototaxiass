@@ -370,6 +370,14 @@ test('I3: cadastro do mototaxista confere idade, validade e tempo de CNH e a cat
     [{ cnh_expiry: iso(1) }, /vencida/],
     [{ decl_cat_a_ear: false }, /categoria A/],
     [{ cnh_expiry: '2030-02-31' }, /Data inválida/],
+    // ano com 5 dígitos (campo de data de alguns Android): mensagem clara, não "muito longo"
+    [{ cnh_expiry: '20270-04-30' }, /DD\/MM\/AAAA, com o ano de 4 números/],
+    [{ cnh_expiry: '30/04/20270' }, /DD\/MM\/AAAA/],
+    [{ cnh_expiry: '30/04/2099' }, /Confira o ano/],
+    [{ birth_date: '15/03/19888' }, /data de nascimento/],
+    [{ moto_year: '22' }, /Ano da moto inválido/],
+    [{ moto_year: '2017/20188' }, /Ano da moto inválido/],
+    [{ moto_year: '1800' }, /Ano da moto inválido/],
   ];
   for (const [over, re] of cases) {
     const r = await d.req('POST', '/api/driver/apply', body(over));
@@ -384,6 +392,20 @@ test('I3: cadastro do mototaxista confere idade, validade e tempo de CNH e a cat
   assert.equal(row.decl_course, 1);
   assert.equal(row.cnh_expiry, iso(-3));
   assert.equal(row.cnh_first_date, null, 'sem a data da 1ª habilitação o cadastro conclui');
+  // reenvio com as datas no formato brasileiro DD/MM/AAAA também é aceito
+  const br = (iso: string) => iso.split('-').reverse().join('/');
+  db.prepare(`UPDATE drivers SET status = 'correction'
+    WHERE user_id = (SELECT id FROM users WHERE email = 'moto@lanc.test')`).run();
+  const brOk = await d.req('POST', '/api/driver/apply', body({ cnh_expiry: br(iso(-3)), birth_date: br(iso(30)),
+    moto_year: '2017 / 2018', moto_plate: 'abc 1d23' }));
+  assert.equal(brOk.status, 201, JSON.stringify(brOk.data));
+  const rowBr = db.prepare(`SELECT cnh_expiry, birth_date FROM drivers
+    WHERE user_id = (SELECT id FROM users WHERE email = 'moto@lanc.test')`).get() as any;
+  assert.deepEqual([rowBr.cnh_expiry, rowBr.birth_date], [iso(-3), iso(30)], 'gravado como AAAA-MM-DD');
+  // ano da moto como no CRLV (fabricação/modelo) e placa com espaço: aceitos
+  const moto = db.prepare(`SELECT moto_year, moto_plate FROM drivers
+    WHERE user_id = (SELECT id FROM users WHERE email = 'moto@lanc.test')`).get() as any;
+  assert.deepEqual([moto.moto_year, moto.moto_plate], ['2017/2018', 'ABC1D23']);
   // a central pede correção e o mototaxista reenvia (o reenvio só é aceito nesse caso)
   const toCorrection = () => db.prepare(`UPDATE drivers SET status = 'correction'
     WHERE user_id = (SELECT id FROM users WHERE email = 'moto@lanc.test')`).run();
