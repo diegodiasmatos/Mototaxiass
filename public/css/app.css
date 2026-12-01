@@ -1086,3 +1086,5 @@ details.rules li { margin-bottom: 6px; }
   .dl-head h1 { font-size: 2.3rem; }
 }
 @media (max-width: 380px) { .dl-head { flex-direction: column; } .dl-head h1 { font-size: 1.6rem; } }
+
+.gmaps-link { display: inline-block; margin-top: 8px; font-weight: 800; color: var(--accent-text); }
