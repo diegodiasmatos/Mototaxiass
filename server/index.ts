@@ -98,6 +98,7 @@ function serveStatic(res: http.ServerResponse, urlPath: string): boolean {
   if (rel === '/privacidade') rel = '/privacidade.html';
   if (rel === '/redefinir-senha') rel = '/redefinir-senha.html';
   if (rel === '/excluir-conta') rel = '/excluir-conta.html';
+  if (rel === '/baixar' || rel === '/instalar' || rel === '/app') rel = '/baixar.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return false; // path traversal
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
