@@ -682,6 +682,9 @@ body.realtime-down::before {
 .adjusting .place-chip, .picking-point .place-chip { pointer-events: none; opacity: .45; }
 .adjusting .place-card, .picking-point .place-card { display: none; }
 
+/* central: lista de locais cadastrados (rola dentro do cartão) */
+.pl-list { max-height: 420px; overflow: auto; overscroll-behavior: contain; margin-top: 6px; }
+
 /* menu "Locais" no canto superior direito do mapa: escolher categorias */
 .pf { position: absolute; top: 10px; right: 10px; z-index: 420; display: flex; flex-direction: column; align-items: flex-end; }
 .pf-btn {

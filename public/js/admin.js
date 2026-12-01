@@ -891,6 +891,8 @@ async function secPayments() {
 }
 
 /* ============ mapas (Mapbox) ============ */
+/** Texto da pesquisa nos locais cadastrados (sobrevive ao redesenho da tela). */
+let _plSearch = '';
 async function secMaps() {
   const m = await api('/api/admin/maps-config');
   const { places, hidden = [] } = await api('/api/admin/places');
@@ -982,13 +984,11 @@ async function secMaps() {
       <p class="muted small mb">O OpenStreetMap não conhece todo comércio da cidade. Cadastre aqui
         o que faltar — <b>Mercado Lorena, Advocacia Fulano, Mecânica do João…</b> — e o local
         aparece na busca dos passageiros na mesma hora. Sobrevive às atualizações da base.</p>
-      ${places.length ? places.map(p => `
-        <div class="list-item">
-          <span style="font-size:1.1rem">📌</span>
-          <div class="li-main"><div class="li-title">${escapeHtml(p.name)}</div>
-            <div class="li-sub">${escapeHtml(p.tags || '')}${p.detail ? ' · ' + escapeHtml(p.detail) : ''}</div></div>
-          <button class="btn btn-outline btn-sm" data-pl-del="${p.id}">Remover</button>
-        </div>`).join('') : ''}
+      ${places.length ? `
+        <input class="input" id="pl-search" type="search" autocomplete="off"
+          placeholder="🔎 Pesquisar pelo nome, palavra-chave ou endereço" aria-label="Pesquisar locais cadastrados">
+        <p class="muted small mt" id="pl-count"></p>
+        <div id="pl-list" class="pl-list"></div>` : ''}
       <h3 class="mt">Adicionar local</h3>
       <div class="field"><label>Nome do estabelecimento</label>
         <input class="input" id="pl-name" placeholder="ex.: Mercado Lorena"></div>
@@ -1238,14 +1238,44 @@ async function secMaps() {
     importPlacesFile(f);
   };
 
-  $$('[data-pl-del]').forEach(btn => {
-    btn.onclick = async () => {
+  // -------- pesquisa nos locais cadastrados --------
+  const PL_MAX = 50;                              // a lista não desenha milhares de uma vez
+  const plNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const plIndex = places.map(p => ({ p, text: plNorm(`${p.name} ${p.tags || ''} ${p.detail || ''}`) }));
+  const renderPlaces = () => {
+    const list = $('#pl-list');
+    if (!list) return;
+    const words = plNorm($('#pl-search').value).split(/\s+/).filter(Boolean);
+    const found = words.length ? plIndex.filter(x => words.every(w => x.text.includes(w))) : plIndex;
+    const shown = found.slice(0, PL_MAX);
+    $('#pl-count').textContent = words.length
+      ? `${found.length} de ${places.length} encontrado${found.length === 1 ? '' : 's'}`
+        + (found.length > PL_MAX ? ` — mostrando os ${PL_MAX} primeiros; refine a pesquisa` : '')
+      : places.length > PL_MAX
+        ? `${places.length} locais — mostrando os ${PL_MAX} primeiros (em ordem alfabética). Pesquise para achar um específico.`
+        : `${places.length} locais`;
+    list.innerHTML = shown.length ? shown.map(({ p }) => `
+      <div class="list-item">
+        <span style="font-size:1.1rem">📌</span>
+        <div class="li-main"><div class="li-title">${escapeHtml(p.name)}</div>
+          <div class="li-sub">${escapeHtml(p.tags || '')}${p.detail ? ' · ' + escapeHtml(p.detail) : ''}</div></div>
+        <button class="btn btn-outline btn-sm" data-pl-del="${p.id}">Remover</button>
+      </div>`).join('')
+      : '<p class="muted small">Nenhum local encontrado com essa pesquisa.</p>';
+  };
+  if ($('#pl-search')) {
+    $('#pl-search').value = _plSearch;            // mantém a pesquisa depois de remover um local
+    $('#pl-search').addEventListener('input', () => { _plSearch = $('#pl-search').value; renderPlaces(); });
+    renderPlaces();
+    $('#pl-list').addEventListener('click', async e => {
+      const btn = e.target.closest('[data-pl-del]');
+      if (!btn) return;
       if (!await confirmModal('Remover local', 'Remover este estabelecimento da busca?')) return;
       await api('/api/admin/places/' + btn.dataset.plDel, { method: 'DELETE' });
       toast('Local removido.', 'ok');
       secMaps();
-    };
-  });
+    });
+  }
 
   $$('[data-mk-clear]').forEach(btn => {
     btn.onclick = async () => {
