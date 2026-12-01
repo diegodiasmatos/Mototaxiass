@@ -1863,6 +1863,30 @@ function openChangePassword() {
   }, { okMsg: 'Senha alterada.' }).catch(() => { });
 }
 
+/** Troca do e-mail de acesso (pede a senha atual). `onDone(novoEmail)` atualiza a tela. */
+function openChangeEmail(currentEmail, onDone) {
+  const m = openModal(`
+    <h3>Trocar e-mail de acesso</h3>
+    <p class="muted mb">E-mail atual: <b>${escapeHtml(currentEmail || '—')}</b>. Depois da troca, entre com o novo e-mail.</p>
+    <div class="field"><label for="ce-new">Novo e-mail</label>
+      <input class="input" id="ce-new" type="email" autocomplete="email" maxlength="160"></div>
+    <div class="field"><label for="ce-new2">Repita o novo e-mail</label>
+      <input class="input" id="ce-new2" type="email" autocomplete="off" maxlength="160"></div>
+    <div class="field"><label for="ce-pw">Senha atual</label>
+      <input class="input" id="ce-pw" type="password" autocomplete="current-password"></div>
+    <button class="btn btn-primary" data-save>Salvar novo e-mail</button>`);
+  const save = m.querySelector('[data-save]');
+  save.onclick = () => withLoading(save, async () => {
+    const a = m.querySelector('#ce-new').value.trim(), b = m.querySelector('#ce-new2').value.trim();
+    if (!a) throw new Error('Digite o novo e-mail.');
+    if (a.toLowerCase() !== b.toLowerCase()) throw new Error('Os dois e-mails não são iguais.');
+    const r = await api('/api/me/email', { method: 'POST',
+      body: { new_email: a, current_password: m.querySelector('#ce-pw').value } });
+    m.close();
+    onDone?.(r.email);
+  }, { okMsg: 'E-mail alterado. Use o novo e-mail para entrar.' }).catch(() => { });
+}
+
 function openDeleteAccount(box) {
   const m = openModal(`
     <h3>Excluir minha conta</h3>

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { db, getSetting, getCredential, audit } from './db.ts';
 import {
   ApiError, id, now, json, readBody, reqStr, hashPassword, verifyPassword, rateLimit,
-  parseCookies,
+  parseCookies, isValidEmail,
 } from './util.ts';
 import { route, type Route, type SessionUser } from './router.ts';
 import { notify, notifyAdmins } from './notify.ts';
@@ -137,6 +137,34 @@ export const accountRoutes: Route[] = [
     notify(user!.id, 'security', 'Sua senha foi alterada',
       { body: 'Se não foi você, fale com o suporte imediatamente.' });
     json(res, 200, { ok: true, other_sessions_closed: Number(other.changes) });
+  }),
+
+  /**
+   * Troca de e-mail (o e-mail é o login). Pede a senha atual; o novo e-mail
+   * não pode ser de outra conta. Na central fica registrado na auditoria.
+   */
+  route('POST /api/me/email', 'any', async ({ req, res, user }) => {
+    if (!rateLimit(`emailchange:${user!.id}`, 5, 60 * 60_000)) throw new ApiError(429, 'Muitas tentativas. Aguarde um pouco.');
+    const b = await readBody(req);
+    const current = reqStr(b.current_password, 'senha atual', 200);
+    const email = reqStr(b.new_email, 'novo e-mail', 160).toLowerCase();
+    if (!isValidEmail(email)) throw new ApiError(400, 'E-mail inválido.');
+    if (/@anonimizado\.invalid$/.test(email)) throw new ApiError(400, 'E-mail inválido.');
+    const row = db.prepare('SELECT email, password_hash FROM users WHERE id = ?').get(user!.id) as any;
+    if (!row || !verifyPassword(current, row.password_hash)) throw new ApiError(400, 'A senha atual está incorreta.');
+    if (String(row.email).toLowerCase() === email) throw new ApiError(400, 'Esse já é o seu e-mail.');
+    const taken = db.prepare('SELECT 1 FROM users WHERE email = ? AND id <> ?').get(email, user!.id);
+    if (taken) throw new ApiError(409, 'Esse e-mail já é usado por outra conta.');
+    try {
+      db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user!.id);
+    } catch (e: any) {
+      if (/UNIQUE/i.test(String(e?.message))) throw new ApiError(409, 'Esse e-mail já é usado por outra conta.');
+      throw e;
+    }
+    if (user!.role === 'admin') audit(user!.id, 'admin_email_change', 'user', user!.id, `${row.email} → ${email}`);
+    notify(user!.id, 'security', 'Seu e-mail foi alterado',
+      { body: `O e-mail de acesso agora é ${email}. Se não foi você, fale com o suporte imediatamente.` });
+    json(res, 200, { ok: true, email });
   }),
 
   /**

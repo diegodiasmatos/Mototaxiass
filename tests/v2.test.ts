@@ -759,6 +759,30 @@ test('mapa: locais da área visível com categoria, sem coordenadas no texto e s
   await adm.req('DELETE', `/api/admin/places/${add.data.id}`);
 });
 
+test('conta: o administrador troca o e-mail de acesso com a senha atual', async () => {
+  const a = actor();
+  assert.equal((await a.req('POST', '/api/auth/login', { email: 'dono2@teste.com', password: 'senha-admin-v2-teste' })).status, 200);
+  // senha errada, e-mail inválido e e-mail de outra conta são recusados
+  assert.equal((await a.req('POST', '/api/me/email', { new_email: 'novo-adm@teste.com', current_password: 'errada' })).status, 400);
+  assert.equal((await a.req('POST', '/api/me/email', { new_email: 'nao-e-email', current_password: 'senha-admin-v2-teste' })).status, 400);
+  assert.equal((await a.req('POST', '/api/me/email', { new_email: 'ANA@v2.test', current_password: 'senha-admin-v2-teste' })).status, 409);
+  // troca válida (guarda em minúsculas)
+  const ok = await a.req('POST', '/api/me/email', { new_email: 'Novo-Adm@Teste.com', current_password: 'senha-admin-v2-teste' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.email, 'novo-adm@teste.com');
+  assert.equal((await a.req('GET', '/api/me')).data.user.email, 'novo-adm@teste.com');
+  // o login passa a ser pelo novo e-mail; o antigo não entra mais
+  assert.equal((await actor().req('POST', '/api/auth/login', { email: 'dono2@teste.com', password: 'senha-admin-v2-teste' })).status, 401);
+  assert.equal((await actor().req('POST', '/api/auth/login', { email: 'novo-adm@teste.com', password: 'senha-admin-v2-teste' })).status, 200);
+  // fica na auditoria
+  const audit = await a.req('GET', '/api/admin/audit');
+  assert.ok(JSON.stringify(audit.data).includes('admin_email_change'));
+  // sem login não troca
+  assert.equal((await actor().req('POST', '/api/me/email', { new_email: 'x@teste.com', current_password: 'y' })).status, 401);
+  // volta ao e-mail original para não afetar os outros testes
+  assert.equal((await a.req('POST', '/api/me/email', { new_email: 'dono2@teste.com', current_password: 'senha-admin-v2-teste' })).status, 200);
+});
+
 test('mapa: categoria do ícone pelo nome e palavras-chave', async () => {
   const { placeCategory } = await import('../server/address-base.ts');
   assert.equal(placeCategory('Supermercado Bom Preço', null), 'mercado');
