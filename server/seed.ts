@@ -16,8 +16,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { db, getSetting, getSettingNum, setSetting, audit } from './db.ts';
+import { db, getSetting, getSettingNum, setSetting, audit, dbFilePath } from './db.ts';
 
+/** Mesma pasta das cópias diárias (ao lado do banco). */
+function backupDirOf(): string {
+  return path.join(path.dirname(dbFilePath() || path.join(process.env.DATA_DIR || '.', 'x')), 'backups');
+}
 const SEED_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'seed');
 
 function area() {
@@ -67,9 +71,25 @@ export function parsePlacesCsv(text: string): { name: string; tags: string | nul
 
 export interface SeedReport { file: string; status: 'importado' | 'ja_importado' | 'erro'; detail: string }
 
+/** Cópia completa do banco antes de importar (fica na pasta de cópias, fora da rotação diária). */
+export function backupBeforeImport(): string {
+  try {
+    const dir = backupDirOf();
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, `assis-antes-importacao-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    console.log(`[importação automática] cópia do banco antes de importar: ${path.basename(target)}`);
+    return target;
+  } catch (e: any) {
+    console.error(`[importação automática] cópia do banco falhou: ${e?.message}`);
+    throw e;   // sem cópia, não importa
+  }
+}
+
 /** Roda as importações pendentes. Uma falha não impede as outras e é tentada de novo na próxima subida. */
 export async function runSeedImports(dir = SEED_DIR): Promise<SeedReport[]> {
   const out: SeedReport[] = [];
+  let backedUp = false;
   let files: string[] = [];
   try { files = fs.readdirSync(dir).filter(f => f.endsWith('.csv')).sort(); } catch { return out; }
   // IBGE primeiro (ruas e números), depois os locais
@@ -79,6 +99,8 @@ export async function runSeedImports(dir = SEED_DIR): Promise<SeedReport[]> {
     const sha = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
     const key = `seed:${f}`;
     if (getSetting(key) === sha) { out.push({ file: f, status: 'ja_importado', detail: sha }); continue; }
+    // cópia do banco antes da primeira importação desta subida (uma só por vez)
+    if (!backedUp) { backedUp = true; backupBeforeImport(); }
     try {
       let detail = '';
       if (f.startsWith('ibge-')) {

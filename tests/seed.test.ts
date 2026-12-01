@@ -42,10 +42,14 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
     VALUES ('rua santos dumont', 'Rua Santos Dumont', 191, -24.40881, -53.51417, 'passageiro', 1, ?)`).run(Date.now());
 
   const r1 = await seed.runSeedImports();
-  assert.equal(r1.length, 2, JSON.stringify(r1));
+  const arquivos = fs.readdirSync(path.join(import.meta.dirname, '..', 'seed')).filter(f => f.endsWith('.csv'));
+  assert.equal(r1.length, arquivos.length, JSON.stringify(r1));
   assert.ok(r1.every(r => r.status === 'importado'), JSON.stringify(r1));
   assert.equal(r1[0].file.startsWith('ibge-'), true);        // IBGE antes dos locais
 
+  // uma cópia do banco foi feita antes de importar
+  const copias = fs.readdirSync(path.join(process.env.DATA_DIR!, 'backups')).filter(f => f.startsWith('assis-antes-importacao-'));
+  assert.equal(copias.length, 1, copias.join(','));
   const ibge = (db.prepare(`SELECT COUNT(*) n FROM address_points WHERE source = 'ibge'`).get() as any).n;
   assert.ok(ibge > 10000, `números de casa do IBGE: ${ibge}`);
   assert.equal((db.prepare(`SELECT source FROM address_points WHERE street_norm = 'rua santos dumont' AND number = 191`).get() as any).source, 'passageiro');
@@ -60,7 +64,7 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
 
   // auditoria como "sistema"
   const aud = db.prepare(`SELECT action FROM admin_audit_logs WHERE admin_id = 'sistema'`).all() as any[];
-  assert.deepEqual(aud.map(a => a.action).sort(), ['cnefe_import', 'places_import']);
+  assert.deepEqual([...new Set(aud.map(a => a.action))].sort(), ['cnefe_import', 'places_import']);
 
   // o passageiro acha endereço com número exato e um local do lote
   const reg = await fetch(base + '/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -70,6 +74,13 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
   const h = (await q('rua sete de setembro 1259'))[0];
   assert.equal(h.number_how, 'exato');
   assert.ok((await q('laboratorio alfa')).some((x: any) => /Laboratorio Alfa/.test(x.text)));
+  // lojas e empresas pelo nome (lote da Receita Federal), com o endereço
+  const raia = (await q('drogasil'))[0];
+  assert.match(raia.text, /Raia Drogasil, Avenida Tupassi, 2341/);
+  assert.equal(raia.kind, 'local');
+  // categoria: "otica" traz óticas, não "Boticário"
+  assert.match((await q('otica'))[0].text, /tica/i);
+  assert.doesNotMatch((await q('otica'))[0].text, /Botic/i);
 });
 
 test('seed: arquivo novo (outra versão) entra de novo, só com o que for novo', async () => {
