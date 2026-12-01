@@ -1184,7 +1184,10 @@ async function secMaps() {
     const name = $('#pl-name').value.trim();
     if (!name) { toast('Informe o nome do estabelecimento.', 'err'); return; }
     if (!plCoord) { toast('Localize o ponto primeiro.', 'err'); return; }
-    const body = { name, tags: $('#pl-tags').value.trim() || null, detail: $('#pl-ref').value.trim() || null,
+    // coordenadas não são endereço: o passageiro vê só o nome do local
+    const ref = $('#pl-ref').value.trim();
+    const isCoord = /^-?\d{1,3}([.,]\d+)?\s*[,;\s]\s*-?\d{1,3}([.,]\d+)?$/.test(ref);
+    const body = { name, tags: $('#pl-tags').value.trim() || null, detail: (!isCoord && ref) || null,
       lat: plCoord.lat, lng: plCoord.lng };
     try {
       await api('/api/admin/places', { method: 'POST', body });
