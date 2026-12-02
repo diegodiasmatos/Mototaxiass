@@ -41,6 +41,11 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
   db.prepare(`INSERT INTO address_points (street_norm, street_name, number, lat, lng, source, hits, updated_at)
     VALUES ('rua santos dumont', 'Rua Santos Dumont', 191, -24.40881, -53.51417, 'passageiro', 1, ?)`).run(Date.now());
 
+  // como na produção: um local do lote antigo, com posição estimada, já estava gravado
+  const est = fs.readFileSync(path.join(import.meta.dirname, '..', 'seed', 'remover-lote-02-posicao-estimada.csv'), 'utf8')
+    .replace(/^\ufeff/, '').split('\n')[1].split(';').map(x => x.replace(/^"|"$/g, ''));
+  const { addManualPlace } = await import('../server/address-base.ts');
+  addManualPlace(est[0], 'loja', null, Number(est[1]), Number(est[2]));
   const r1 = await seed.runSeedImports();
   const arquivos = fs.readdirSync(path.join(import.meta.dirname, '..', 'seed')).filter(f => f.endsWith('.csv'));
   assert.equal(r1.length, arquivos.length, JSON.stringify(r1));
@@ -64,7 +69,10 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
 
   // auditoria como "sistema"
   const aud = db.prepare(`SELECT action FROM admin_audit_logs WHERE admin_id = 'sistema'`).all() as any[];
-  assert.deepEqual([...new Set(aud.map(a => a.action))].sort(), ['cnefe_import', 'places_import']);
+  assert.deepEqual([...new Set(aud.map(a => a.action))].sort(), ['cnefe_import', 'places_import', 'places_remove']);
+  // o local de posição estimada saiu; nenhum outro local foi apagado
+  assert.equal((db.prepare(`SELECT COUNT(*) n FROM local_addresses WHERE name = ?`).get(est[0]) as any).n, 0);
+  assert.match(r1.find(r => r.file.startsWith('remover-'))!.detail, /^1 local\(is\) retirado/);
 
   // o passageiro acha endereço com número exato e um local do lote
   const reg = await fetch(base + '/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -75,9 +83,11 @@ test('seed: importa o IBGE e os locais uma vez, sem duplicar nem sobrescrever', 
   assert.equal(h.number_how, 'exato');
   assert.ok((await q('laboratorio alfa')).some((x: any) => /Laboratorio Alfa/.test(x.text)));
   // lojas e empresas pelo nome (lote da Receita Federal), com o endereço
-  const raia = (await q('drogasil'))[0];
-  assert.match(raia.text, /Raia Drogasil, Avenida Tupassi, 2341/);
-  assert.equal(raia.kind, 'local');
+  const joia = (await q('lanches joia'))[0];
+  assert.match(joia.text, /Lanches Joia, Avenida Tupassi, 2116/);
+  assert.equal(joia.kind, 'local');
+  // posição estimada não entra na busca
+  assert.ok(!(await q('drogasil')).some((x: any) => /Raia Drogasil/.test(x.text)));
   // categoria: "otica" traz óticas, não "Boticário"
   assert.match((await q('otica'))[0].text, /tica/i);
   assert.doesNotMatch((await q('otica'))[0].text, /Botic/i);

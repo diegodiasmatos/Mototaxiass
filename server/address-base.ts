@@ -582,6 +582,26 @@ export function importManualPlaces(rows: ImportRow[], area: { lat: number; lng: 
   return out;
 }
 
+/**
+ * Retira locais cadastrados por planilha: só os de cadastro manual com o
+ * MESMO nome e praticamente a mesma posição (≈ 5 m) da lista. Um local que
+ * outra fonte atualizou depois (posição diferente) fica.
+ */
+export function removeListedPlaces(rows: { name: string; lat: number; lng: number }[]): number {
+  const del = db.prepare(`DELETE FROM local_addresses WHERE source = 'manual' AND kind = 'local' AND norm = ?
+    AND ABS(lat - ?) < 0.00005 AND ABS(lng - ?) < 0.00005`);
+  let n = 0;
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      if (!r.name || !Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
+      n += Number(del.run(normalize(r.name), r.lat, r.lng).changes);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return n;
+}
+
 export function removeManualPlace(id: number): boolean {
   const r = db.prepare(`DELETE FROM local_addresses WHERE id = ? AND source = 'manual'`).run(id);
   return r.changes > 0;
