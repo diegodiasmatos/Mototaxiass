@@ -116,6 +116,13 @@ export async function runSeedImports(dir = SEED_DIR): Promise<SeedReport[]> {
         detail = `${n('novo')} cadastrado(s) de ${res.length}; ${n('ja_existe')} já existiam; `
           + `${n('possivel_duplicata') + n('repetido_na_planilha')} possível(is) duplicata(s); ${n('fora_da_area') + n('invalido')} fora da área/inválido(s)`;
         audit('sistema', 'places_import', 'settings', undefined, `${detail} · fonte: ${f}`);
+      } else if (f.startsWith('remover-')) {
+        // lista de locais a retirar (ex.: posição estimada que se mostrou imprecisa)
+        const { removeListedPlaces } = await import('./address-base.ts');
+        const rows = parsePlacesCsv(buf.toString('utf8'));
+        const n = removeListedPlaces(rows);
+        detail = `${n} local(is) retirado(s) de ${rows.length} da lista`;
+        audit('sistema', 'places_remove', 'settings', undefined, `${detail} · fonte: ${f}`);
       } else {
         continue;
       }

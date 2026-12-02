@@ -34,3 +34,8 @@ marca possíveis duplicatas sem gravar).
 13.781 estabelecimentos no município → 1.249 ativos de atendimento ao público com nome → **932 com posição**
 (654 número exato, 288 interpolado; 158 sem número, 132 rua não encontrada, 17 número fora da rua) →
 **869 novos** no app (16 já existiam, 47 possíveis duplicatas não gravadas).
+
+Em 02/12/2026 os locais com posição **estimada** (número interpolado na rua) foram retirados a pedido do
+responsável, por reclamações de localização errada: o lote passou a ter só número exato do IBGE (647 linhas)
+e `seed/remover-lote-02-posicao-estimada.csv` retira os 285 do banco publicado (uma vez, com cópia antes).
+O `geocodificar.ts` deve gerar só `exato` nos próximos lotes.
