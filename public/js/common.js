@@ -660,14 +660,11 @@ async function _initMapsImpl(config) {
 /* ---------- adaptador Google com a mesma interface do Leaflet ---------- */
 
 /**
- * Visual do mapa do Google no tema do app (escuro ou claro). Os ícones de
- * comércio do próprio Google saem: não respondem ao toque e duplicariam os
- * locais da nossa base, que aparecem como ícones tocáveis (placesLayer).
- * Ônibus/trem também saem (não há na cidade e só poluem).
+ * Visual do mapa do Google no tema do app (escuro ou claro). Os comércios do
+ * próprio Google continuam aparecendo; ônibus/trem saem (não há na cidade e
+ * só poluem).
  */
 const GMAP_HIDE = [
-  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
   { featureType: 'transit', stylers: [{ visibility: 'off' }] },
   { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
 ];
@@ -817,10 +814,10 @@ function mapboxAdapter(el, center, zoom) {
   // rotas e círculos só podem entrar depois que o estilo carrega
   let ready = false, queue = [];
   map.once('load', () => {
-    // ícones de comércio do próprio Mapbox saem: os da nossa base são os tocáveis
+    // ônibus/trem saem do mapa (não há na cidade e só poluem)
     try {
       for (const l of map.getStyle().layers) {
-        if (/poi-label|transit/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
+        if (/transit/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
       }
     } catch { /* estilo sem essas camadas */ }
     ready = true; queue.forEach(fn => fn()); queue = [];
@@ -965,233 +962,6 @@ function emojiMarker(map, lat, lng, emoji, title = '') {
     title,
     icon: L.divIcon({ className: 'marker-moto', html: emoji, iconSize: [26, 26], iconAnchor: [13, 13] }),
   }).addTo(map);
-}
-
-/* ---------- locais da base no mapa (ícones tocáveis) ---------- */
-
-/** Ícone e cor de cada categoria (a categoria vem do servidor). */
-const PLACE_ICONS = {
-  saude: ['🏥', '#e11d48', 'Saúde'], farmacia: ['💊', '#16a34a', 'Farmácia'], mercado: ['🛒', '#ea580c', 'Mercado'],
-  padaria: ['🥖', '#b45309', 'Padaria'], comida: ['🍔', '#f97316', 'Comida'], combustivel: ['⛽', '#0f766e', 'Posto'],
-  educacao: ['🎓', '#2563eb', 'Escola'], religiao: ['⛪', '#7c3aed', 'Igreja'], banco: ['🏦', '#0369a1', 'Banco'],
-  hotel: ['🛏️', '#9333ea', 'Hotel'], oficina: ['🔧', '#475569', 'Oficina'], academia: ['🏋️', '#dc2626', 'Academia'],
-  beleza: ['💇', '#db2777', 'Beleza'], publico: ['🏛️', '#1d4ed8', 'Público'], lazer: ['🌳', '#15803d', 'Lazer'],
-  servicos: ['💼', '#64748b', 'Serviços'], loja: ['🛍️', '#c026d3', 'Lojas'], outro: ['📍', '#6b7280', 'Outros'],
-};
-
-/** Categorias que a pessoa escondeu no mapa (só neste aparelho). */
-const PLACE_FILTER_KEY = 'vairo-mapa-ocultos';
-function hiddenPlaceCats() {
-  try { return new Set(JSON.parse(localStorage.getItem(PLACE_FILTER_KEY) || '[]')); }
-  catch { return new Set(); }
-}
-function saveHiddenPlaceCats(set) {
-  try { localStorage.setItem(PLACE_FILTER_KEY, JSON.stringify([...set])); } catch { /* modo privado: vale só agora */ }
-}
-
-/** Retângulo visível do mapa, em qualquer provedor. */
-function mapBox(map) {
-  try {
-    if (map._provider === 'google') {
-      const b = map._google.getBounds();
-      if (!b) return null;
-      const sw = b.getSouthWest(), ne = b.getNorthEast();
-      return { s: sw.lat(), w: sw.lng(), n: ne.lat(), e: ne.lng() };
-    }
-    const b = map._provider === 'mapbox' ? map._mapbox.getBounds() : map.getBounds();
-    return { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() };
-  } catch { return null; }
-}
-
-/** Zoom na escala do Leaflet/Google (o Mapbox fica 1 abaixo). */
-function mapZoomLevel(map) {
-  return map._provider === 'mapbox' ? map._mapbox.getZoom() + 1 : map.getZoom();
-}
-
-/** Chama `fn` quando o mapa para de se mover; devolve a função que desliga. */
-function onMapMoved(map, fn) {
-  if (map._provider === 'google') { const l = map._google.addListener('idle', fn); return () => l.remove(); }
-  if (map._provider === 'mapbox') { map._mapbox.on('moveend', fn); return () => map._mapbox.off('moveend', fn); }
-  map.on('moveend', fn); return () => map.off('moveend', fn);
-}
-
-/** Elemento do ícone: bolinha colorida com o símbolo e, de perto, o nome. */
-function placeChipEl(p, withLabel, onPick) {
-  const [ico, color] = PLACE_ICONS[p.cat] || PLACE_ICONS.outro;
-  const el = document.createElement('button');
-  el.type = 'button';
-  el.className = 'place-chip';
-  el.setAttribute('aria-label', p.name);
-  el.title = p.name;
-  const dot = document.createElement('span');
-  dot.className = 'pc-ico';
-  dot.style.background = color;
-  dot.textContent = ico;
-  el.appendChild(dot);
-  if (withLabel) {
-    const name = document.createElement('span');
-    name.className = 'pc-name';
-    name.textContent = p.name;              // texto puro: o nome vem da base, nunca vira HTML
-    el.appendChild(name);
-  }
-  const stop = e => e.stopPropagation();
-  el.addEventListener('mousedown', stop);
-  el.addEventListener('touchstart', stop, { passive: true });
-  el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onPick(p); });
-  return el;
-}
-
-/** Um ícone tocável no mapa, em qualquer provedor; devolve { remove }. */
-let _GooglePlaceOverlay = null;
-function placeIcon(map, p, el) {
-  if (map._provider === 'google') {
-    const gm = window.google.maps;
-    if (!_GooglePlaceOverlay) {
-      _GooglePlaceOverlay = class extends gm.OverlayView {
-        constructor(pos, node) { super(); this.pos = pos; this.node = node; }
-        onAdd() {
-          // camada que recebe toques; o toque no ícone não vira "marcar ponto" no mapa
-          gm.OverlayView.preventMapHitsAndGesturesFrom(this.node);
-          this.getPanes().overlayMouseTarget.appendChild(this.node);
-        }
-        draw() {
-          const pt = this.getProjection()?.fromLatLngToDivPixel(new gm.LatLng(this.pos.lat, this.pos.lng));
-          if (!pt) return;
-          this.node.style.left = `${pt.x}px`;
-          this.node.style.top = `${pt.y}px`;
-        }
-        onRemove() { this.node.remove(); }
-      };
-    }
-    el.style.position = 'absolute';
-    const ov = new _GooglePlaceOverlay({ lat: p.lat, lng: p.lng }, el);
-    ov.setMap(map._google);
-    return { remove() { ov.setMap(null); } };
-  }
-  if (map._provider === 'mapbox') {
-    const m = new window.mapboxgl.Marker({ element: el, anchor: 'top-left', offset: [-13, -13] })
-      .setLngLat([p.lng, p.lat]).addTo(map._mapbox);
-    return { remove() { m.remove(); } };
-  }
-  const m = L.marker([p.lat, p.lng], {
-    icon: L.divIcon({ className: 'place-chip-wrap', html: el, iconSize: [26, 26], iconAnchor: [13, 13] }),
-    keyboard: false,
-  }).addTo(map);
-  return { remove() { m.remove(); } };
-}
-
-/**
- * Camada de locais: busca os estabelecimentos da área visível quando o mapa
- * para, a partir do zoom 15 (antes disso ficaria poluído). De perto (17+)
- * mostra também o nome. Tocar num ícone chama `onPick(local)`.
- */
-function placesLayer(map, onPick, opts = {}) {
-  if (!map) return { refresh() { }, remove() { } };
-  const minZoom = opts.minZoom ?? 15, labelZoom = opts.labelZoom ?? 17;
-  const shown = new Map();                      // chave → { remove }
-  let labels = null, seq = 0, timer = null, off = null, alive = true;
-  let lastList = [], hidden = hiddenPlaceCats();
-
-  const clear = () => { shown.forEach(h => h.remove()); shown.clear(); };
-  const load = async () => {
-    if (!alive) return;
-    const z = mapZoomLevel(map);
-    const box = mapBox(map);
-    if (!box || z < minZoom) { lastList = []; clear(); return; }
-    const my = ++seq;
-    let list;
-    try {
-      const q = `s=${box.s.toFixed(5)}&w=${box.w.toFixed(5)}&n=${box.n.toFixed(5)}&e=${box.e.toFixed(5)}`;
-      list = (await api(`/api/geo/map-places?${q}`)).places || [];
-    } catch { return; }                         // sem rede: mantém o que já está no mapa
-    if (!alive || my !== seq) return;           // o mapa já mudou de novo
-    lastList = list;
-    render();
-  };
-  // desenha a última lista recebida com o filtro atual (trocar o filtro não busca de novo)
-  const render = () => {
-    const list = lastList.filter(p => !hidden.has(p.cat in PLACE_ICONS ? p.cat : 'outro'));
-    const withLabel = mapZoomLevel(map) >= labelZoom;
-    if (withLabel !== labels) { clear(); labels = withLabel; }
-    const keep = new Set();
-    for (const p of list) {
-      const key = `${p.lat.toFixed(6)},${p.lng.toFixed(6)}|${p.name}`;
-      keep.add(key);
-      if (!shown.has(key)) shown.set(key, placeIcon(map, p, placeChipEl(p, withLabel, onPick)));
-    }
-    for (const [key, h] of shown) if (!keep.has(key)) { h.remove(); shown.delete(key); }
-  };
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
-  off = onMapMoved(map, schedule);
-  schedule();
-  return {
-    refresh: schedule,
-    /** Troca as categorias escondidas e redesenha na hora. */
-    setHidden(set) { hidden = new Set(set); if (alive) render(); },
-    remove() {
-      alive = false; clearTimeout(timer);
-      try { off?.(); } catch { /* mapa já destruído */ }
-      try { clear(); } catch { /* idem */ }
-    },
-  };
-}
-
-/**
- * Menu pequeno no canto superior direito do mapa: escolhe quais categorias
- * de locais aparecem (ex.: só farmácias). A escolha fica guardada no aparelho.
- */
-function placesFilterControl(host, layer) {
-  if (!host || !layer?.setHidden) return;
-  host.querySelector('.pf')?.remove();
-  const cats = Object.keys(PLACE_ICONS);
-  let hidden = hiddenPlaceCats();
-  const box = document.createElement('div');
-  box.className = 'pf';
-  box.innerHTML = `
-    <button type="button" class="pf-btn" aria-expanded="false" aria-label="Escolher quais locais aparecem no mapa">
-      <span aria-hidden="true">🏷️</span> Locais<span class="pf-dot" hidden></span>
-    </button>
-    <div class="pf-panel" hidden>
-      <div class="pf-head"><b>Mostrar</b>
-        <span><button type="button" data-all>Todos</button> · <button type="button" data-none>Nenhum</button></span></div>
-      <div class="pf-grid"></div>
-      <p class="pf-tip">Aproxime o mapa para ver os ícones.</p>
-    </div>`;
-  const btn = box.querySelector('.pf-btn'), panel = box.querySelector('.pf-panel');
-  const grid = box.querySelector('.pf-grid'), dot = box.querySelector('.pf-dot');
-  grid.innerHTML = cats.map(c => {
-    const [ico, color, label] = PLACE_ICONS[c];
-    return `<button type="button" class="pf-cat" data-cat="${c}" aria-pressed="true">
-      <span class="pf-ico" style="background:${color}">${ico}</span>${label}</button>`;
-  }).join('');
-  const paint = () => {
-    grid.querySelectorAll('.pf-cat').forEach(b => {
-      const on = !hidden.has(b.dataset.cat);
-      b.classList.toggle('off', !on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    dot.hidden = hidden.size === 0;               // bolinha = tem filtro ligado
-  };
-  const apply = () => { saveHiddenPlaceCats(hidden); layer.setHidden(hidden); paint(); };
-  grid.addEventListener('click', e => {
-    const b = e.target.closest('.pf-cat');
-    if (!b) return;
-    const c = b.dataset.cat;
-    if (hidden.has(c)) hidden.delete(c); else hidden.add(c);
-    apply();
-  });
-  box.querySelector('[data-all]').onclick = () => { hidden = new Set(); apply(); };
-  box.querySelector('[data-none]').onclick = () => { hidden = new Set(cats); apply(); };
-  const open = v => { panel.hidden = !v; btn.setAttribute('aria-expanded', String(v)); };
-  btn.onclick = e => { e.stopPropagation(); open(panel.hidden); };
-  // toques no menu não viram toque no mapa
-  for (const ev of ['click', 'mousedown', 'touchstart', 'dblclick', 'wheel']) {
-    box.addEventListener(ev, e => e.stopPropagation(), { passive: true });
-  }
-  // toque fora fecha
-  document.addEventListener('click', e => { if (!box.contains(e.target)) open(false); });
-  host.appendChild(box);
-  paint();
 }
 
 /** geometry: [[lng,lat],...] (GeoJSON) */

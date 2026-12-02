@@ -469,60 +469,6 @@ export function cleanDetail(detail: string | null | undefined): string | null {
   return d;
 }
 
-/**
- * Categoria do local para o ícone no mapa, pelo nome e pelas palavras-chave
- * (OpenStreetMap, lote da Receita e cadastro da central usam as mesmas).
- * A ordem importa: a primeira regra que bate vence ("posto de saúde" é saúde,
- * não combustível).
- */
-const MAP_CATEGORIES: [string, RegExp][] = [
-  ['saude', /\b(hospital|clinica|ubs|saude|medic\w*|odonto\w*|dentista|laboratorio|fisioterap\w*|pronto atendimento|upa)\b/],
-  ['farmacia', /\b(farmacia|drogaria)\b/],
-  ['mercado', /\b(mercado|supermercado|mercadinho|mercearia|hortifruti|acougue|atacad\w*|distribuidora)\b/],
-  ['padaria', /\b(padaria|panificadora|confeitaria|doceria)\b/],
-  ['comida', /\b(restaurante|lanchonete|lanches|pizzaria|bar|cafe|cafeteria|sorveteria|acai|pastelaria|churrascaria|hamburgueria|espetaria)\b/],
-  ['combustivel', /\b(posto|gasolina|combustive\w*|auto posto)\b/],
-  ['educacao', /\b(escola|colegio|creche|faculdade|universidade|cmei|ensino|educacional)\b/],
-  ['religiao', /\b(igreja|templo|paroquia|capela|congregacao|assembleia de deus)\b/],
-  ['banco', /\b(banco|caixa economica|cooperativa|sicredi|sicoob|bradesco|itau|santander|loterica)\b/],
-  ['hotel', /\b(hotel|pousada|motel)\b/],
-  ['oficina', /\b(oficina|mecanica|borracharia|autopecas|auto pecas|funilaria|lava jato|lavacar|moto pecas|motopecas|veiculos)\b/],
-  ['academia', /\b(academia|crossfit|pilates)\b/],
-  ['beleza', /\b(salao|barbearia|cabeleireir\w*|estetica|beleza|manicure)\b/],
-  ['publico', /\b(prefeitura|forum|delegacia|policia|correios|camara|cartorio|secretaria|rodoviaria|bombeiros|detran|inss)\b/],
-  ['lazer', /\b(praca|parque|quadra|campo|ginasio|estadio|clube|lago)\b/],
-  ['servicos', /\b(contabilidade|contador|advocacia|advogad\w*|escritorio|assessoria|imobiliaria|consultoria)\b/],
-  ['loja', /\b(loja|comercio|vestuario|roupas|calcados|moveis|eletro\w*|materiais|construcao|presentes|otica|papelaria|variedades|magazine)\b/],
-];
-
-export function placeCategory(name: string, tags: string | null): string {
-  const text = `${normalize(name)} ${tags || ''}`;
-  for (const [cat, re] of MAP_CATEGORIES) if (re.test(text)) return cat;
-  return 'outro';
-}
-
-/**
- * Locais da base dentro do retângulo visível do mapa (para os ícones
- * tocáveis). Os mesmos que a busca mostra: nomes vagos ou de casas
- * particulares ficam de fora, e coordenadas nunca entram como endereço.
- */
-export function placesInBox(s: number, w: number, n: number, e: number, limit = 300) {
-  const rows = db.prepare(`SELECT kind, name, detail, tags, lat, lng, source FROM local_addresses
-    WHERE kind = 'local' AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?
-    ORDER BY CASE source WHEN 'manual' THEN 0 ELSE 1 END, (rowid * 2654435761) % 1000003 LIMIT ?`)
-    .all(s, n, w, e, limit * 2) as any[];
-  // ordem pseudoaleatória FIXA (pelo rowid): quando há mais locais que o
-  // limite, os escolhidos se espalham pela área em vez de ficarem só os de
-  // nome com "A", e não trocam a cada movimento do mapa
-  return rows
-    .filter(r => !isVaguePlace(r.kind, r.name, r.detail, r.source))
-    .slice(0, limit)
-    .map(r => ({
-      name: r.name, detail: cleanDetail(r.detail), lat: r.lat, lng: r.lng,
-      cat: placeCategory(r.name, r.tags),
-    }));
-}
-
 /** Estabelecimentos cadastrados pelo administrador (sobrevivem à reimportação). */
 export function manualPlaces(): any[] {
   return db.prepare(`SELECT id, name, detail, tags, lat, lng, updated_at

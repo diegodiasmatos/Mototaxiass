@@ -656,84 +656,8 @@ body.realtime-down::before {
   padding: 6px 10px; border-radius: 999px; max-width: calc(100% - 80px);
 }
 
-/* locais da base no mapa: bolinha com o símbolo e, de perto, o nome */
-.place-chip-wrap { background: none; border: 0; }
-.place-chip {
-  display: flex; align-items: center; gap: 5px; padding: 0; margin: 0;
-  width: max-content; max-width: none;         /* o nome não é espremido pela caixa do ícone */
-  background: none; border: 0; cursor: pointer; white-space: nowrap;
-  transform: translate(-13px, -13px);          /* o centro da bolinha fica no ponto */
-  -webkit-tap-highlight-color: transparent;
-}
-.place-chip-wrap .place-chip, .mapboxgl-marker.place-chip { transform: none; }
-.place-chip .pc-ico {
-  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 14px; line-height: 1; border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .35); flex: none;
-}
-.place-chip .pc-name {
-  font-size: .72rem; font-weight: 700; color: var(--text); max-width: 150px;
-  overflow: hidden; text-overflow: ellipsis;
-  text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 2px var(--bg);
-}
-.place-chip:hover .pc-ico, .place-chip:focus-visible .pc-ico { transform: scale(1.15); }
-.place-chip:focus-visible { outline: none; }
-/* marcando um ponto à mão: os ícones não pegam o toque (fica para o mapa) */
-.adjusting .place-chip, .picking-point .place-chip { pointer-events: none; opacity: .45; }
-.adjusting .place-card, .picking-point .place-card { display: none; }
-
 /* central: lista de locais cadastrados (rola dentro do cartão) */
 .pl-list { max-height: 420px; overflow: auto; overscroll-behavior: contain; margin-top: 6px; }
-
-/* menu "Locais" no canto superior direito do mapa: escolher categorias */
-.pf { position: absolute; top: 10px; right: 10px; z-index: 420; display: flex; flex-direction: column; align-items: flex-end; }
-.pf-btn {
-  position: relative; display: inline-flex; align-items: center; gap: 5px;
-  height: 32px; padding: 0 11px; border-radius: 999px;
-  background: var(--card-2); color: var(--text); border: 1px solid var(--line);
-  box-shadow: var(--shadow-lg); font-size: .76rem; font-weight: 700;
-}
-.pf-btn[aria-expanded="true"] { border-color: var(--brand); }
-.pf-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
-.pf-panel {
-  margin-top: 6px; width: 196px; max-width: calc(100vw - 40px);
-  max-height: min(214px, 50vh); overflow: auto; overscroll-behavior: contain;
-  background: var(--card); color: var(--text); border: 1px solid var(--line);
-  border-radius: 13px; box-shadow: var(--shadow-lg); padding: 7px;
-}
-.pf-head { display: flex; justify-content: space-between; align-items: center; font-size: .7rem; margin-bottom: 5px; padding: 0 2px; white-space: nowrap; gap: 6px; }
-.pf-head button { color: var(--brand); font-weight: 700; font-size: .68rem; padding: 0; }
-.pf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
-.pf-cat {
-  display: flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 8px;
-  font-size: .68rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-align: left; color: var(--text);
-  background: var(--card-2); border: 1px solid transparent; min-width: 0;
-}
-.pf-cat .pf-ico {
-  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 10px; flex: none; border: 1.5px solid #fff;
-}
-.pf-cat.off { opacity: .4; }
-.pf-cat.off .pf-ico { filter: grayscale(1); }
-.pf-cat:not(.off) { border-color: var(--line); }
-.pf-tip { color: var(--muted); font-size: .62rem; margin: 5px 2px 0; }
-.adjusting .pf, .picking-point .pf { display: none; }
-
-/* cartão do local tocado no mapa */
-.place-card {
-  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 450;
-  background: var(--card); color: var(--text); border: 1px solid var(--line);
-  border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 12px;
-}
-.place-card .pc-head { display: flex; gap: 10px; align-items: flex-start; }
-.place-card .pc-ico { width: 34px; height: 34px; font-size: 18px; border-radius: 50%; display: grid; place-items: center; border: 2px solid #fff; flex: none; }
-.place-card .pc-title { font-weight: 800; font-size: .95rem; line-height: 1.25; }
-.place-card .pc-sub { color: var(--muted); font-size: .78rem; margin-top: 2px; }
-.place-card .pc-close {
-  margin-left: auto; background: none; border: 0; color: var(--muted);
-  font-size: 1.1rem; cursor: pointer; padding: 0 2px; line-height: 1;
-}
-.place-card .pc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 
 /* alerta de mudança de localização */
 .move-alert {
