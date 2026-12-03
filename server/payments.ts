@@ -427,8 +427,18 @@ export function applyPaymentStatus(payment: PaymentRow, status: PaymentStatus,
     });
   }
   // corrida já concluída cujo pagamento só agora foi confirmado: entra na carteira
-  if (status === 'pago') postRideFinancials(payment.ride_id);
+  if (status === 'pago' && postRideFinancials(payment.ride_id)) creditNotice(payment.ride_id);
   return db.prepare('SELECT * FROM payments WHERE id = ?').get(payment.id) as any;
+}
+
+/** Aviso ao mototaxista: o ganho de uma corrida já concluída entrou na carteira. */
+function creditNotice(rideId: string): void {
+  const r = db.prepare('SELECT driver_id, driver_cents FROM rides WHERE id = ?').get(rideId) as any;
+  if (!r?.driver_id) return;
+  import('./notify.ts').then(({ notify }) => notify(r.driver_id, 'wallet_credit', '💰 Crédito na carteira', {
+    body: `R$ ${((r.driver_cents || 0) / 100).toFixed(2).replace('.', ',')} da sua corrida entraram na carteira (já descontada a taxa da plataforma).`,
+    rideId, url: '/motorista#ganhos', eventKey: `credit:${rideId}`,
+  })).catch(e => console.error('[aviso de crédito]', e?.message));
 }
 
 /** Token da conta que processou a cobrança (parceiro no split, senão plataforma). */

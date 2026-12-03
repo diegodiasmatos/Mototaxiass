@@ -1946,3 +1946,36 @@ function googleMapsDirUrl(dest, origin) {
   if (origin) p.set('origin', `${origin.lat},${origin.lng}`);
   return `https://www.google.com/maps/dir/?${p}`;
 }
+
+/* ---------- aviso da VAIRO na tela (sem depender da permissão do navegador) ----------
+   Chega pelo canal em tempo real (SSE) com o app aberto: ícone da categoria,
+   título, detalhe e toque para abrir a tela relacionada. Um mesmo aviso
+   nunca aparece duas vezes (reconexão, recarga). */
+const _bannerShown = new Set(JSON.parse(sessionStorage.getItem('vairo-banners') || '[]'));
+function notifBanner(n, { skipKinds = [] } = {}) {
+  if (!n || skipKinds.includes(n.kind)) return;
+  if (n.id) {
+    if (_bannerShown.has(n.id)) return;
+    _bannerShown.add(n.id);
+    try { sessionStorage.setItem('vairo-banners', JSON.stringify([..._bannerShown].slice(-100))); } catch { }
+  }
+  let box = $('#vbanners');
+  if (!box) { box = document.createElement('div'); box.id = 'vbanners'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+  const [ico] = NOTIF_CATS[n.category] || ['🔔'];
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = `vbanner ${n.priority === 'alta' ? 'alta' : ''}`;
+  el.innerHTML = `<span class="vb-ico">${ico}</span>
+    <span class="vb-txt"><b>${escapeHtml(n.title || 'VAIRO')}</b>${n.body ? `<span>${escapeHtml(n.body)}</span>` : ''}</span>
+    <span class="vb-x" aria-label="Fechar">×</span>`;
+  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
+  el.onclick = e => {
+    close();
+    if (e.target.classList.contains('vb-x')) return;
+    if (n.id) api(`/api/notifications/${n.id}/read`, { method: 'POST' }).then(refreshNotifBadge).catch(() => { });
+    if (!openNotificationLink(n.link)) openNotifications();
+  };
+  box.prepend(el);
+  while (box.children.length > 3) box.lastElementChild.remove();
+  setTimeout(close, n.priority === 'alta' ? 8000 : 5000);
+}

@@ -1091,3 +1091,19 @@ details.rules li { margin-bottom: 6px; }
 @media (max-width: 380px) { .dl-head { flex-direction: column; } .dl-head h1 { font-size: 1.6rem; } }
 
 .gmaps-link { display: inline-block; margin-top: 8px; font-weight: 800; color: var(--accent-text); }
+
+/* ---------- aviso da VAIRO (notificação dentro do app) ---------- */
+#vbanners { position: fixed; top: calc(var(--topbar-h) + 8px); left: 50%; transform: translateX(-50%); z-index: 125;
+  width: min(94vw, 440px); display: grid; gap: 8px; pointer-events: none; }
+.vbanner { pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left;
+  padding: 12px 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+  box-shadow: var(--shadow-lg); font: inherit; cursor: pointer; animation: vbin .28s cubic-bezier(.2,.9,.3,1.2); }
+.vbanner.alta { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line), 0 0 26px var(--accent-glow), var(--shadow-lg); }
+.vbanner.out { opacity: 0; transform: translateY(-8px); transition: opacity .25s, transform .25s; }
+.vb-ico { flex: none; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 1.15rem; background: var(--accent-soft); }
+.vb-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.vb-txt b { font-size: .92rem; font-weight: 800; }
+.vb-txt span { font-size: .82rem; color: var(--muted); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vb-x { flex: none; font-size: 1.3rem; line-height: 1; color: var(--muted); padding: 0 2px; }
+@keyframes vbin { from { opacity: 0; transform: translateY(-12px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .vbanner { animation: none; } }

@@ -169,6 +169,10 @@ test('3: saldo digital de R$ 100,00 e comissão pendente de R$ 15,00 → saque l
   assert.equal((await wallet(B)).history[0].status, 'aprovado');
   assert.equal(db.prepare(`SELECT 1 FROM financial_transactions WHERE payout_id = ? AND kind = 'saque_pago'`).get(wid), undefined);
   assert.equal((await adm.req('POST', `/api/admin/withdrawals/${wid}/processing`)).status, 200);
+  // o mototaxista é avisado de cada etapa do saque
+  const etapas = (db.prepare(`SELECT kind FROM notifications WHERE event_key IN (?, ?) ORDER BY created_at`)
+    .all(`wd-ok:${wid}`, `wd-proc:${wid}`) as any[]).map(x => x.kind);
+  assert.deepEqual(etapas, ['withdrawal_approved', 'withdrawal_processing']);
   const paid = await adm.req('POST', `/api/admin/withdrawals/${wid}/pay`, { reference: 'E2E-TESTE-0001' });
   assert.equal(paid.status, 200);
   w = await wallet(B);
@@ -276,6 +280,14 @@ test('pagamento digital não confirmado: nada entra na carteira até o provedor 
   assert.deepEqual(kinds(rid), ['cobranca:3000', 'comissao:450', 'repasse_devido:2550']);
   assert.equal(pay.postRideFinancials(rid), false);
   assert.equal((await wallet(C)).available_cents, 2550);
+  // aviso de crédito na carteira: uma vez só, mesmo que o provedor confirme de novo
+  await new Promise(r => setTimeout(r, 50));
+  pay.applyPaymentStatus(pay.getPaymentByRide(rid)!, 'pago');
+  await new Promise(r => setTimeout(r, 50));
+  const cred = db.prepare(`SELECT kind, body FROM notifications WHERE event_key = ?`).all(`credit:${rid}`) as any[];
+  assert.equal(cred.length, 1);
+  assert.equal(cred[0].kind, 'wallet_credit');
+  assert.match(cred[0].body, /R\$ 25,50/);
 });
 
 test('extrato e painel da central', async () => {

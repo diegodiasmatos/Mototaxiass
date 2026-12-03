@@ -54,7 +54,7 @@ function enter() {
 
   connectSSE({
     notification: n => {
-      toast(n.title); browserNotify(n.title, n.body || '');
+      notifBanner(n); browserNotify(n.title, n.body || '');
       if (['dashboard', 'issues'].includes(S.section)) go(S.section);
     },
   });
