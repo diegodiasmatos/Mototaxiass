@@ -15,3 +15,21 @@
 Ainda não tem o app? 👉 assis-mototaxi.fly.dev/baixar (link na bio)
 
 #VAIRO #AssisChateaubriand #Mototaxi #Novidade
+
+---
+
+# Legenda — vídeo (VIDEO_AVISOS_DA_VAIRO.mp4)
+
+🔔 **Como chegam os avisos da VAIRO — e como ativar em 1 minuto!**
+
+📲 Com o app aberto: o aviso aparece **na hora**, na tela da VAIRO. Não precisa ativar nada.
+🔕 Com o app fechado: **Perfil → 🔔 Notificações → Ativar notificações → Permitir → Enviar teste** ✅
+
+🍎 iPhone: instale antes pelo Safari (Compartilhar → Adicionar à Tela de Início).
+
+👉 assis-mototaxi.fly.dev/baixar (link na bio)
+
+#VAIRO #AssisChateaubriand #Mototaxi #Tutorial
+
+> O vídeo usa gravações reais do app (aviso chegando e tela de Notificações). A janela de permissão e a
+> barra de notificações são do próprio celular e aparecem como cartões explicativos, com o texto real dos avisos.

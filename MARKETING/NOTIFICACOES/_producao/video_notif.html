@@ -1,0 +1,168 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+.stage { background: #070708; }
+.bg { background: radial-gradient(900px 800px at 50% 45%, rgba(220,243,2,.12), transparent 70%), radial-gradient(700px 500px at 90% 95%, rgba(133,223,1,.08), transparent 70%), #070708; }
+#beams { position: absolute; inset: 0; }
+#intro { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; }
+#intro .tile { width: 280px; height: 280px; border-radius: 78px; }
+#bell { font-size: 120px; filter: drop-shadow(0 0 30px rgba(231,255,0,.6)); }
+#q1 { font-size: 86px; width: 960px; } #q2 { font-size: 54px; width: 900px; color: #d8d8d9; font-weight: 800; }
+.phone { width: 672px; left: 204px; top: 300px; height: 1368px; }
+#clip { position: absolute; left: 0; top: 0; width: 100%; height: auto !important; object-fit: initial !important; inset: auto; }
+#ring { position: absolute; border-radius: 999px; border: 6px solid #e7ff00; box-shadow: 0 0 40px #e7ff00, inset 0 0 30px rgba(231,255,0,.35); z-index: 6; }
+#arrow { position: absolute; z-index: 7; width: 170px; height: 170px; }
+#step { left: 50px; right: 50px; top: 90px; display: flex; justify-content: center; z-index: 8; }
+#step .caption { font-size: 42px; padding: 22px 32px; }
+#cards { left: 60px; right: 60px; top: 420px; display: grid; gap: 34px; z-index: 9; }
+.card { border-radius: 40px; background: rgba(23,23,29,.96); border: 2px solid rgba(231,255,0,.4); padding: 40px 44px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.card h3 { font-size: 52px; font-weight: 900; letter-spacing: -.03em; display: flex; align-items: center; gap: 22px; margin-bottom: 20px; }
+.card p { font-size: 39px; line-height: 1.35; color: #d8d8d9; font-weight: 600; }
+.card b { color: #fff; } .card .hl { color: #e7ff00; }
+.kbd { display: inline-block; padding: 4px 18px; border-radius: 14px; background: #e7ff00; color: #000; font-weight: 900; }
+#closed { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; z-index: 9; padding: 0 60px; }
+#closed .t { font-size: 70px; width: 960px; }
+#closed .sub { font-size: 38px; color: #c9c9d1; font-weight: 700; text-align: center; width: 900px; line-height: 1.3; }
+.nt { width: 940px; display: flex; align-items: center; gap: 26px; padding: 30px 34px; border-radius: 34px; background: rgba(23,23,29,.97);
+  border: 2px solid #2e2e34; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+.nt.a { border-color: rgba(231,255,0,.55); box-shadow: 0 0 0 1px rgba(231,255,0,.4), 0 0 40px rgba(220,243,2,.25), 0 24px 60px rgba(0,0,0,.6); }
+.nt .ic { flex: none; width: 92px; height: 92px; border-radius: 26px; overflow: hidden; }
+.nt .ic img { width: 100%; height: 100%; }
+.nt .tx b { display: block; font-size: 42px; font-weight: 900; letter-spacing: -.02em; }
+.nt .tx span { font-size: 32px; color: #a3a3ad; font-weight: 600; }
+.nt .tx small { display: block; font-size: 24px; color: #8b8b96; font-weight: 700; letter-spacing: .06em; margin-bottom: 4px; }
+#ios { width: 940px; border-color: rgba(98,168,255,.5); }
+#ios p { font-size: 36px; }
+#end { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; z-index: 11;
+  background: radial-gradient(800px 800px at 50% 42%, rgba(220,243,2,.18), transparent 70%), #070708; }
+#end .tile { width: 240px; height: 240px; border-radius: 66px; }
+#end .word { font-size: 124px; letter-spacing: .14em; margin-left: .14em; }
+#end .l1 { font-size: 76px; width: 980px; }
+#end .l2 { display: inline-flex; gap: 14px; padding: 22px 34px; border-radius: 26px; background: #e7ff00; color: #000; font-size: 44px; font-weight: 900; }
+#end .url { font-size: 40px; font-weight: 800; color: #d8d8d9; }
+#end .url i { font-style: normal; color: #e7ff00; }
+#sub { left: 50px; right: 50px; bottom: 70px; text-align: center; z-index: 20; }
+#sub > span { display: inline; font-size: 42px; font-weight: 800; line-height: 1.5; color: #fff; padding: 8px 20px;
+  background: rgba(0,0,0,.8); border-radius: 14px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#sub .hl { color: #e7ff00; }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 30; pointer-events: none; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div>
+<svg id="beams" viewBox="0 0 1080 1920" preserveAspectRatio="none">
+  <defs><linearGradient id="bm" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#e7ff00" stop-opacity="0"/><stop offset=".5" stop-color="#e7ff00" stop-opacity=".5"/><stop offset="1" stop-color="#e7ff00" stop-opacity="0"/></linearGradient></defs>
+  <path id="bm1" d="M-80 1700 C 300 1400, 650 1100, 1160 300" stroke="url(#bm)" stroke-width="5" fill="none"/>
+</svg>
+
+<div id="intro" class="abs">
+  <div class="tile" id="lg"><img src="logo.svg" alt=""></div>
+  <div id="bell">🔔</div>
+  <div class="h1" id="q1">Avisos da <span class="hl">VAIRO</span> na sua tela</div>
+  <div class="h1" id="q2">Veja como chegam e como ativar</div>
+</div>
+
+<div class="phone" id="ph"><div class="notch"></div><div class="scr" id="scr"><img id="clip" alt=""><div id="ring"></div></div></div>
+<svg id="arrow" viewBox="0 0 100 100"><path d="M10 90 L70 30 M70 30 L40 32 M70 30 L68 60" stroke="#e7ff00" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 10px #e7ff00)"/></svg>
+<div id="step" class="abs"><div class="caption"><span class="num" id="stn">1</span><span id="stt"></span></div></div>
+
+<div id="cards" class="abs">
+  <div class="card" id="c1"><h3><span class="num">2</span>Toque em <span class="kbd">Permitir</span></h3>
+    <p>O celular pergunta se a VAIRO pode enviar notificações. Escolha <b>Permitir</b>.</p></div>
+  <div class="card" id="c2"><h3><span class="num">3</span>Toque em <span class="kbd">Enviar teste</span></h3>
+    <p>Um aviso de teste chega no celular: <b class="hl">está tudo certo ✅</b></p></div>
+</div>
+
+<div id="closed" class="abs">
+  <div class="h1 t" id="ct">Com o app <span class="hl">fechado</span></div>
+  <div class="sub" id="cs">os avisos chegam nas notificações do celular</div>
+  <div class="nt a" id="n1"><div class="ic"><img src="icon-512.png" alt=""></div><div class="tx"><small>VAIRO · AGORA</small><b>🏍️ Mototaxista a caminho!</b><span>Carlos aceitou sua corrida.</span></div></div>
+  <div class="nt" id="n2"><div class="ic"><img src="icon-512.png" alt=""></div><div class="tx"><small>VAIRO</small><b>🏍️ Seu mototaxista chegou!</b><span>Ele está aguardando no ponto de embarque.</span></div></div>
+  <div class="card" id="ios"><h3>🍎 No iPhone</h3><p>Antes de ativar, instale pelo <b>Safari</b>: Compartilhar → <b>Adicionar à Tela de Início</b>.</p></div>
+</div>
+
+<div id="end" class="abs">
+  <div class="tile" id="elg"><img src="logo.svg" alt=""></div>
+  <div class="word">VAIRO</div>
+  <div class="h1 l1" id="el">Ative as <span class="hl">notificações</span></div>
+  <div class="l2" id="ep">Perfil → 🔔 Notificações</div>
+  <div class="url" id="eu"><i>➜</i> assis-mototaxi.fly.dev/baixar</div>
+</div>
+
+<div id="sub" class="abs"><span id="subt"></span></div>
+<div id="flash"></div>
+</div>
+<script src="studio.js"></script><script src="clips/N1_aviso/clip.js"></script><script src="clips/N2_ativar/clip.js"></script><script>
+const { show, prog, ease, out3, back, setImg, clipFrame, clamp } = studio;
+const $ = id => document.getElementById(id);
+window.DURATION = 44.5;
+const SUBS = [
+  [0.6, 4.8, 'Novidade! Agora a <span class="hl">VAIRO</span> te avisa de tudo, direto na tela.'],
+  [5.6, 13.1, 'Com o aplicativo aberto, o aviso aparece na hora: aceitou, está chegando, chegou. <span class="hl">Não precisa ativar nada.</span>'],
+  [14.4, 21.0, 'Para receber com o app fechado: <span class="hl">Perfil → Notificações → Ativar notificações</span>.'],
+  [21.4, 28.9, 'O celular pergunta se pode enviar notificações: toque em <span class="hl">Permitir</span>. Depois, em <span class="hl">Enviar teste</span>.'],
+  [29.6, 34.7, 'Pronto! Os avisos da <span class="hl">VAIRO</span> chegam mesmo com o aplicativo fechado.'],
+  [35.0, 38.7, 'No iPhone, instale a <span class="hl">VAIRO</span> pela tela de início antes de ativar.'],
+];
+const N1_AT = 5.6, N2_AT = 14.4, SCR_W = 640, SCR_H = SCR_W * 860 / 412;
+let lastSub = '';
+window.render = async t => {
+  const waits = [];
+  $('bm1').style.opacity = .6 + .4 * Math.sin(t * 1.3);
+  // CENA 1
+  show($('intro'), t, 0, 4.9, { d: .6, y: 0 });
+  $('lg').style.transform = `scale(${.5 + .5 * back(prog(t, .1, 1.0))})`;
+  $('bell').style.transform = `rotate(${Math.sin(t * 12) * 16 * Math.max(0, 1 - Math.abs(t - 1.6) / 1.1)}deg)`;
+  show($('bell'), t, .4, null, { d: .5, y: 20 });
+  show($('q1'), t, 1.0, null, { d: .6, y: 40 }); show($('q2'), t, 2.4, null, { d: .6, y: 40 });
+  // celular
+  show($('ph'), t, 5.0, 28.9, { d: .7, y: 300, s: .05, blur: 0 });
+  const img = $('clip');
+  if (t >= N1_AT && t < N2_AT) { const c = CLIPS.N1_aviso; waits.push(setImg(img, `clips/N1_aviso/f${String(clipFrame(c, t - N1_AT)).padStart(5, '0')}.jpg`)); }
+  else if (t >= N2_AT) { const c = CLIPS.N2_ativar; waits.push(setImg(img, `clips/N2_ativar/f${String(clipFrame(c, t - N2_AT)).padStart(5, '0')}.jpg`)); }
+  else waits.push(setImg(img, `clips/N1_aviso/f00000.jpg`));
+  // etapa
+  const steps = [[5.4, 13.9, '📲', 'Com o app aberto: o aviso chega na hora'], [14.2, 20.9, '1', 'Perfil → 🔔 Notificações → Ativar']];
+  $('step').style.opacity = 0;
+  for (const [a, b, n, txt] of steps) if (t >= a - .1 && t < b + .6) { $('stn').textContent = n; $('stt').textContent = txt; show($('step'), t, a, b, { d: .45, y: -30 }); }
+  // destaques (posição na gravação real)
+  const marks = [
+    [N1_AT + 1.9, N1_AT + 5.0, .5, .074, 600, 96],      // o aviso no topo da tela
+    [N2_AT + 3.9, N2_AT + 5.6, .26, .61, 200, 70],      // botão "Ativar notificações"
+  ];
+  const m = marks.find(k => t >= k[0] && t < k[1]);
+  const ring = $('ring'), arrow = $('arrow');
+  if (m) {
+    const x = m[2] * SCR_W, y = m[3] * SCR_H, pulse = (t - m[0]) * 2 % 1;
+    ring.style.display = 'block'; ring.style.width = m[4] + 'px'; ring.style.height = m[5] + 'px';
+    ring.style.left = (x - m[4] / 2) + 'px'; ring.style.top = (y - m[5] / 2) + 'px';
+    ring.style.transform = `scale(${1 + .06 * pulse})`; ring.style.opacity = 1 - .5 * pulse;
+    const bob = Math.sin(t * 8) * 10;
+    arrow.style.display = m[3] > .3 ? 'block' : 'none';
+    arrow.style.left = (204 + 16 + x - 175 - bob) + 'px'; arrow.style.top = (300 + 16 + y + 30 + bob) + 'px';
+    arrow.style.opacity = Math.min(1, (t - m[0]) * 5, (m[1] - t) * 5);
+  } else { ring.style.display = 'none'; arrow.style.display = 'none'; }
+  // cartões 2 e 3
+  const cardsOn = t >= 20.9 && t < 29.3;
+  $('cards').style.display = cardsOn ? 'grid' : 'none';
+  if (cardsOn) { show($('c1'), t, 21.0, 28.8, { d: .5, y: 60 }); show($('c2'), t, 24.6, 28.8, { d: .5, y: 60 }); }
+  $('ph').style.filter = cardsOn ? `blur(${10 * Math.min(1, (t - 20.9) * 3, (29.3 - t) * 3)}px) brightness(.55)` : 'none';
+  // CENA 4: app fechado
+  const clOn = t >= 29.2 && t < 38.9;
+  $('closed').style.display = clOn ? 'flex' : 'none';
+  if (clOn) {
+    show($('closed'), t, 29.2, 38.4, { d: .4, y: 0 });
+    show($('ct'), t, 29.4, null, { d: .5, y: 40 }); show($('cs'), t, 29.9, null, { d: .5, y: 30 });
+    show($('n1'), t, 30.6, null, { d: .45, y: -80, s: .05 }); show($('n2'), t, 32.0, null, { d: .45, y: -80, s: .05 });
+    show($('ios'), t, 35.0, null, { d: .5, y: 50 });
+  }
+  // CENA 5
+  show($('end'), t, 38.8, null, { d: .6, y: 0 });
+  $('elg').style.transform = `scale(${.5 + .5 * back(prog(t, 38.9, 39.7))})`;
+  show($('el'), t, 39.3, null, { d: .5, y: 40 }); show($('ep'), t, 40.0, null, { d: .5, y: 40 }); show($('eu'), t, 40.8, null, { d: .5, y: 40 });
+  $('flash').style.opacity = Math.max(0, .45 - Math.abs(t - 38.8) * 2.2);
+  // legenda
+  const s = SUBS.find(x => t >= x[0] && t < x[1] + .15);
+  const html = s ? s[2] : '';
+  if (html !== lastSub) { $('subt').innerHTML = html; lastSub = html; }
+  $('sub').style.opacity = s ? Math.min(1, (t - s[0]) * 6, (s[1] + .15 - t) * 6) : 0;
+  await Promise.all(waits);
+};
+</script></body></html>
