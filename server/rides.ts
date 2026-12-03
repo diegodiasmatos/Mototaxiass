@@ -766,6 +766,9 @@ export const rideRoutes: Route[] = [
     } catch (e: any) {
       db.prepare(`UPDATE rides SET status='cancelled', cancelled_at=?, cancelled_by='sistema',
         cancel_reason=? WHERE id = ?`).run(now(), `Falha no pagamento: ${e?.message}`, rid);
+      // a cobrança nem abriu: a cotação volta a valer para tentar de novo
+      // (com outra forma de pagamento) sem "Esta cotação já foi utilizada"
+      db.prepare('UPDATE ride_quotes SET used = 0 WHERE id = ?').run(q.id);
       throw e;
     }
 

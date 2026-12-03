@@ -1003,13 +1003,15 @@ async function requestRide(btn) {
     renderRide();
     showScreen('screen-ride');
   }).catch(async e => {
-    if (e.code === 'tarifa_mudou') {
-      // o preço mudou (faixa de horário virou): mostra o valor novo antes de confirmar
+    if (e.code === 'tarifa_mudou' || ((e.status === 409 || e.status === 410) && /cotação/i.test(e.message))) {
+      // o preço mudou (faixa de horário virou) ou a cotação venceu/já foi usada:
+      // calcula de novo e mostra o valor antes de confirmar
       try {
         const r = await api('/api/quotes', { method: 'POST', body: { origin: S.origin, dest: S.dest } });
         S.quotes = r.quotes; S.quoteRoute = r.route; S.selectedQuote = null; S.preview = null;
         renderQuotes(r);
         showScreen('screen-quote');
+        toast('Calculamos o preço de novo. Confira e confirme.', 'ok');
       } catch { showScreen('screen-home'); }
       return;
     }
