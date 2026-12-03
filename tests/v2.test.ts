@@ -544,6 +544,35 @@ test('GPS: localização velha deixa de contar como disponível', async () => {
   assert.equal((await pax.req('GET', '/api/public/stats')).data.online_drivers, 1);
 });
 
+test('app fechado: mototaxista online com GPS parado ainda recebe a chamada pela notificação', async () => {
+  const offerFor = (rid: string) => db.prepare(`SELECT COUNT(*) c FROM notifications
+    WHERE user_id = ? AND kind = 'ride_offer' AND ride_id = ?`).get(driverId, rid) as any;
+  // fechou o app há 10 min: GPS parado, mas continua online
+  const t = Date.now() - 10 * 60_000;
+  db.prepare('UPDATE drivers SET online = 1, last_loc_at = ?, last_seen_at = ? WHERE user_id = ?').run(t, t, driverId);
+  assert.equal((await pax.req('GET', '/api/public/stats')).data.online_drivers, 0);   // "disponível agora" continua honesto
+  const rid = await newRide('dinheiro');
+  assert.equal(offerFor(rid).c, 1, 'a chamada foi para o mototaxista com o app fechado');
+  await pax.req('POST', `/api/rides/${rid}/cancel`, { reason: 'fim do teste' });
+
+  // parado há mais de 12 h (esqueceu online): não é mais chamado
+  const velho = Date.now() - 13 * 3600_000;
+  db.prepare('UPDATE drivers SET last_loc_at = ?, last_seen_at = ? WHERE user_id = ?').run(velho, velho, driverId);
+  const rid2 = await newRide('dinheiro');
+  assert.equal(offerFor(rid2).c, 0);
+  await pax.req('POST', `/api/rides/${rid2}/cancel`, { reason: 'fim do teste' });
+
+  // offline: nunca é chamado, mesmo com atividade recente
+  db.prepare('UPDATE drivers SET online = 0, last_seen_at = ? WHERE user_id = ?').run(Date.now(), driverId);
+  const rid3 = await newRide('dinheiro');
+  assert.equal(offerFor(rid3).c, 0);
+  await pax.req('POST', `/api/rides/${rid3}/cancel`, { reason: 'fim do teste' });
+
+  // volta ao normal para os próximos testes
+  await drv.req('POST', '/api/driver/online', { online: true });
+  await drv.req('POST', '/api/driver/location', { lat: -24.4150, lng: -53.5210, accuracy_m: 12 });
+});
+
 // ================= busca de endereços =================
 
 test('busca prioriza a cidade atendida e marca o que está fora de área', async () => {

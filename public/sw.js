@@ -55,10 +55,14 @@ self.addEventListener('push', event => {
     body: d.body || '',
     icon: '/img/icon-192.png?v=2',
     badge: '/img/icon-192.png?v=2',
-    tag: d.tag || d.kind || 'amt',
+    // cada corrida é uma notificação própria: uma nova chamada toca de novo
+    // em vez de trocar a anterior em silêncio
+    tag: isOffer && d.rideId ? `ride_offer:${d.rideId}` : (d.tag || d.kind || 'amt'),
     renotify: true,
+    silent: false,                      // com som (o do celular para notificações)
     requireInteraction: isOffer || d.kind === 'confirm_required',
-    vibrate: isOffer ? [200, 100, 200, 100, 200] : [120],
+    // chamada de corrida: vibração longa, como um toque de chamada
+    vibrate: isOffer ? [400, 150, 400, 150, 400, 150, 800] : [120],
     data: { url: d.url || '/', rideId: d.rideId, kind: d.kind },
     actions: isOffer ? [{ action: 'open', title: 'Ver corrida' }] : [],
   }));
