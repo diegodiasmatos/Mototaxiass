@@ -1,0 +1,95 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+.stage { background: #070708; }
+.bg { background:
+  radial-gradient(760px 620px at 75% 58%, rgba(220,243,2,.20), transparent 70%),
+  radial-gradient(620px 520px at 8% 6%, rgba(133,223,1,.12), transparent 70%), #070708; }
+.grid { opacity: .26; }
+#beams { position: absolute; inset: 0; }
+.dot { position: absolute; border-radius: 50%; background: #e7ff00; box-shadow: 0 0 10px #e7ff00; }
+#brand { display: flex; align-items: center; gap: 22px; }
+#brand .tile { width: 100px; height: 100px; border-radius: 28px; }
+#brand .word { font-size: 62px; letter-spacing: .14em; }
+#live { display: inline-flex; align-items: center; gap: 14px; padding: 12px 24px; border-radius: 999px;
+  background: rgba(133,223,1,.14); border: 2px solid rgba(133,223,1,.6); color: #a6f12a; font-weight: 900; font-size: 27px; letter-spacing: .08em; }
+#live i { width: 16px; height: 16px; border-radius: 50%; background: #85df01; box-shadow: 0 0 0 6px rgba(133,223,1,.25), 0 0 18px #85df01; }
+#h { font-weight: 900; letter-spacing: -.05em; line-height: .95; text-transform: uppercase; }
+#h .hl { color: #e7ff00; text-shadow: 0 0 40px rgba(231,255,0,.45); }
+#sub { color: #d6d6dc; font-weight: 600; line-height: 1.35; }
+#sub b { color: #fff; }
+.feat { display: flex; flex-direction: column; gap: 16px; }
+.feat div { display: flex; align-items: center; gap: 16px; font-weight: 800; letter-spacing: -.01em; }
+.feat span { flex: none; display: grid; place-items: center; border-radius: 16px; background: rgba(231,255,0,.12); border: 1.5px solid rgba(231,255,0,.4); }
+#cta { display: flex; align-items: center; gap: 24px; padding: 22px 26px; border-radius: 30px;
+  background: linear-gradient(180deg, #e7ff00, #c7dd00); color: #000; box-shadow: 0 0 60px rgba(220,243,2,.45), 0 20px 40px rgba(0,0,0,.5); }
+#cta .qr { flex: none; background: #fff; border-radius: 18px; padding: 8px; }
+#cta .qr img { display: block; }
+#cta .t1 { font-size: 46px; font-weight: 900; letter-spacing: -.03em; line-height: 1; }
+#cta .t2 { font-size: 30px; font-weight: 800; margin-top: 10px; letter-spacing: -.01em; }
+#cta .t3 { font-size: 21px; font-weight: 700; margin-top: 8px; opacity: .75; }
+.phone .scr img { object-position: top; }
+
+/* ===== FEED 1080×1350 ===== */
+body.post #brand { left: 64px; top: 56px; }
+body.post #live { right: 64px; top: 80px; position: absolute; }
+body.post #h { left: 64px; top: 200px; font-size: 112px; width: 960px; }
+body.post #sub { left: 64px; top: 440px; width: 560px; font-size: 30px; }
+body.post .feat { left: 64px; top: 650px; width: 540px; }
+body.post .feat div { font-size: 30px; } body.post .feat span { width: 58px; height: 58px; font-size: 30px; }
+body.post #cta { left: 64px; right: 64px; top: 1080px; }
+body.post #cta .qr img { width: 160px; height: 160px; }
+body.post #p1 { width: 380px; height: 823px; left: 650px; top: 430px; transform: rotate(6deg); }
+body.post #p2 { display: none; }
+
+/* ===== STORIES 1080×1920 ===== */
+body.story #brand { left: 0; right: 0; top: 250px; justify-content: center; }
+body.story #live { position: absolute; left: 50%; transform: translateX(-50%); top: 385px; }
+body.story #h { left: 40px; right: 40px; top: 475px; font-size: 108px; text-align: center; }
+body.story #sub { left: 90px; right: 90px; top: 705px; font-size: 32px; text-align: center; }
+body.story .feat { display: none; }
+body.story #p1 { width: 330px; height: 715px; left: 575px; top: 900px; transform: rotate(7deg); }
+body.story #p2 { width: 320px; height: 693px; left: 175px; top: 920px; transform: rotate(-6deg); }
+body.story #shade { position: absolute; left: 0; right: 0; top: 1240px; height: 680px;
+  background: linear-gradient(180deg, transparent, rgba(7,7,8,.94) 30%, #070708 60%); }
+body.story #cta { left: 60px; right: 60px; top: 1400px; }
+body.story #cta .qr img { width: 170px; height: 170px; }
+body.post #shade { display: none; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div>
+<svg id="beams" viewBox="0 0 1080 1920" preserveAspectRatio="none">
+  <defs><linearGradient id="bm" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#e7ff00" stop-opacity="0"/><stop offset=".5" stop-color="#e7ff00" stop-opacity=".5"/><stop offset="1" stop-color="#e7ff00" stop-opacity="0"/></linearGradient></defs>
+  <path d="M-80 1550 C 300 1350, 640 1120, 1160 360" stroke="url(#bm)" stroke-width="5" fill="none"/>
+  <path d="M-80 1650 C 360 1440, 720 1220, 1160 470" stroke="url(#bm)" stroke-width="2" fill="none" opacity=".6"/>
+</svg>
+<div id="dots"></div>
+
+<div id="brand" class="abs"><div class="tile"><img src="logo.svg" alt=""></div><div class="word">VAIRO</div></div>
+<div id="live"><i></i>JÁ FUNCIONANDO</div>
+<div id="h" class="abs">A VAIRO já está<br><span class="hl">funcionando!</span></div>
+<div id="sub" class="abs">Peça seu <b>mototáxi pelo celular</b> em Assis Chateaubriand: veja o preço antes e acompanhe o mototaxista no mapa.</div>
+<div class="feat abs">
+  <div><span>💰</span>Preço antes de pedir</div>
+  <div><span>📍</span>Mototaxista no mapa</div>
+  <div><span>🔑</span>Código de embarque</div>
+  <div><span>💵</span>Pix ou dinheiro</div>
+</div>
+
+<div class="phone" id="p2"><div class="notch"></div><div class="scr"><img src="p_home.png" alt=""></div></div>
+<div class="phone" id="p1"><div class="notch"></div><div class="scr"><img src="p_preco.png" alt=""></div></div>
+<div id="shade"></div>
+
+<div id="cta" class="abs">
+  <div class="qr"><img src="qr-baixar.svg" alt=""></div>
+  <div><div class="t1">É só instalar o app 📲</div>
+    <div class="t2">assis-mototaxi.fly.dev/baixar</div>
+    <div class="t3">Grátis · instale direto pelo site, em poucos segundos</div></div>
+</div>
+</div>
+<script>
+document.body.className = new URLSearchParams(location.search).get('f') || 'post';
+let s = 11; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+const H = document.body.className === 'story' ? 1920 : 1350;
+let html = '';
+for (let i = 0; i < 42; i++) { const sz = 2 + rnd() * 4; html += `<span class="dot" style="left:${rnd() * 1080}px;top:${rnd() * H}px;opacity:${.15 + rnd() * .55};width:${sz}px;height:${sz}px"></span>`; }
+document.getElementById('dots').innerHTML = html;
+</script></body></html>
