@@ -937,6 +937,9 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   commission_pct: '15',
   quote_ttl_min: '10',
   loc_fresh_s: '120',
+  // online com o app fechado (GPS parado): continua recebendo as chamadas por
+  // notificação no celular por até N horas desde a última atividade (0 = nunca)
+  standby_offer_h: '12',
   welcome_message: 'Olá! Para onde vamos?',
   review_sla_hours: '48',
   passenger_cancel_states: 'requested,accepted',

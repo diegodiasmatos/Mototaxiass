@@ -68,6 +68,40 @@ export function eligibleDrivers(originLat?: number, originLng?: number): Eligibl
     .sort((a, b) => a.dist_m - b.dist_m);
 }
 
+/**
+ * Mototaxistas que ficaram ONLINE e fecharam o app: o celular para de mandar
+ * o GPS, então eles não entram em `eligibleDrivers` (que exige posição
+ * recente). Mesmo assim recebem a chamada pela notificação do celular, com
+ * som, por até `standby_offer_h` horas desde a última atividade. Mesmas
+ * regras de aprovação, bloqueio, corrida em andamento e dívida.
+ */
+export function standbyDrivers(originLat: number, originLng: number, exclude: Set<string>): EligibleDriver[] {
+  const hours = getSettingNum('standby_offer_h');
+  if (!(hours > 0)) return [];
+  const since = now() - hours * 3600_000;
+  const rows = db.prepare(`
+    SELECT d.user_id, d.last_lat lat, d.last_lng lng
+    FROM drivers d JOIN users u ON u.id = d.user_id
+    WHERE d.status = 'approved' AND d.online = 1 AND u.blocked = 0
+      AND d.last_seen_at IS NOT NULL AND d.last_seen_at > ?
+      AND d.user_id NOT IN (
+        SELECT driver_id FROM rides
+        WHERE driver_id IS NOT NULL AND status IN (${BUSY_STATES.map(() => '?').join(',')}))
+  `).all(since, ...BUSY_STATES) as any[];
+  const debtLimit = getSettingNum('driver_debt_limit_cents');
+  const radius = getSettingNum('dispatch_radius_km') * 1000;
+  return rows
+    .filter(r => !exclude.has(r.user_id))
+    .filter(r => driverBalance(r.user_id).debt_cents <= debtLimit)
+    .map(r => ({
+      ...r,
+      // sem posição conhecida: entra no fim da fila (a cidade é pequena)
+      dist_m: r.lat != null ? Math.round(haversineM(originLat, originLng, r.lat, r.lng)) : Number.MAX_SAFE_INTEGER,
+    }))
+    .filter(r => r.lat == null || r.dist_m <= radius)
+    .sort((a, b) => a.dist_m - b.dist_m);
+}
+
 export function getRide(rideId: string): any {
   const r = db.prepare('SELECT * FROM rides WHERE id = ?').get(rideId) as any;
   if (!r) throw new ApiError(404, 'Corrida não encontrada.');
@@ -190,7 +224,11 @@ export function rideViewForPassenger(r: any): any {
 
 /** Despacha a corrida por SSE + push aos mototaxistas elegíveis. */
 export function dispatchRide(ride: any): number {
-  const eligible = eligibleDrivers(ride.origin_lat, ride.origin_lng);
+  // primeiro quem está com o app aberto (GPS em dia, mais perto primeiro);
+  // depois quem ficou online com o app fechado (só pela notificação do celular)
+  const active = eligibleDrivers(ride.origin_lat, ride.origin_lng);
+  const standby = standbyDrivers(ride.origin_lat, ride.origin_lng, new Set(active.map(d => d.user_id)));
+  const eligible = [...active, ...standby];
   const split = splitCommission(ride.price_cents, ride.commission_pct);
   const offer = {
     id: ride.id, category: ride.category,
