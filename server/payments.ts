@@ -96,6 +96,9 @@ async function refreshSellerToken(driverId: string, refreshToken: string | null)
   } catch { return null; }
 }
 
+/** O app tem o formulário de cartão do Mercado Pago (gera o token no aparelho)? */
+const CARD_FORM_READY = false;
+
 /** Métodos realmente disponíveis agora (o cartão exige chave pública no front). */
 export function availableMethods(): { method: Method; label: string; enabled: boolean; note?: string }[] {
   const test = isTestMode();
@@ -116,10 +119,14 @@ export function availableMethods(): { method: Method; label: string; enabled: bo
       note: test ? 'modo de teste — nenhum valor real é cobrado' : undefined,
     },
     {
+      // O app ainda não tem o formulário seguro do cartão (o Mercado Pago gera
+      // um "token" do cartão no aparelho; sem ele a cobrança é recusada). Até
+      // lá, o cartão fica desligado em produção — no modo de teste segue ativo.
       method: 'cartao', label: 'Cartão de crédito',
-      enabled: getSetting('card_enabled') === '1' && (test || hasPublicKey),
+      enabled: getSetting('card_enabled') === '1' && (test || (hasPublicKey && CARD_FORM_READY)),
       note: test ? 'modo de teste — nenhum valor real é cobrado'
-        : (!hasPublicKey ? 'indisponível: falta a chave pública do Mercado Pago' : undefined),
+        : !CARD_FORM_READY ? 'em breve'
+          : (!hasPublicKey ? 'indisponível: falta a chave pública do Mercado Pago' : undefined),
     },
     {
       method: 'dinheiro', label: 'Dinheiro', enabled: getSetting('cash_enabled') === '1',
