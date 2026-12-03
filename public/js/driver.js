@@ -170,7 +170,8 @@ async function enterApp() {
 
   connectSSE({
     notification: n => {
-      toast(n.title); browserNotify(n.title, n.body || '');
+      // a chamada nova já abre a janela própria (com o botão Aceitar)
+      notifBanner(n, { skipKinds: ['ride_offer'] }); browserNotify(n.title, n.body || '');
       if (n.category === 'financeiro' && currentScreen() === 'screen-earnings') loadWallet();
     },
     ride_offer: o => onOffer(o),

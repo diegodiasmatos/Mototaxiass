@@ -386,6 +386,8 @@ export const walletRoutes: Route[] = [
   route('POST /api/admin/withdrawals/:id/processing', 'admin', ({ res, user, params }) => {
     const p = transition(params.id, ['aprovado'], 'em_processamento', { processing_at: now(), processing_by: user!.id });
     audit(user!.id, 'withdrawal_processing', 'payout', p.id, brl(p.amount_cents));
+    notify(p.driver_id, 'withdrawal_processing', 'Saque em processamento',
+      { body: `Seu saque de ${brl(p.amount_cents)} está sendo transferido para sua chave Pix.`, eventKey: `wd-proc:${p.id}` });
     json(res, 200, { ok: true, withdrawal: publicPayout(p) });
   }),
 

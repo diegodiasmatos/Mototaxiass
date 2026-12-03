@@ -56,6 +56,8 @@ export const KINDS: Record<string, KindInfo> = {
   mp_connected: K('financeiro', 'normal', { bodySafe: true }),
   withdrawal_approved: K('financeiro', 'normal', { push: { title: 'Saque aprovado', body: 'Toque para ver.' } }),
   withdrawal_rejected: K('financeiro', 'alta', { push: { title: 'Saque recusado', body: 'Toque para ver o motivo.' } }),
+  withdrawal_processing: K('financeiro', 'normal', { push: { title: 'Saque em processamento', body: 'Toque para ver.' } }),
+  wallet_credit: K('financeiro', 'normal', { push: { title: '💰 Crédito na carteira', body: 'Toque para ver o valor.' } }),
 
   // ---------- cadastro do motorista ----------
   application: K('cadastro', 'normal', { bodySafe: true }),

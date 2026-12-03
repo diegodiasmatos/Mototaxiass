@@ -198,7 +198,7 @@ async function enterApp() {
   initPassengerLocation();
 
   connectSSE({
-    notification: n => { toast(n.title); browserNotify(n.title, n.body || ''); bumpBadge(); },
+    notification: n => { notifBanner(n); browserNotify(n.title, n.body || ''); bumpBadge(); },
     ride_update: () => refreshActiveRide(),
     driver_location: d => onDriverLocation(d),
     ride_message: m => onChatMessage(m),
