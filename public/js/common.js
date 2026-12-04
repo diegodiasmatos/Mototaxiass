@@ -543,6 +543,7 @@ function hasLeaflet() { return typeof L !== 'undefined'; }
 function mapboxFailed(message) {
   if (_mapsProvider !== 'mapbox') return;
   _mapsProvider = 'osm';
+  _mapboxRasterOff = true;
   toast(message, 'err');
   // recria os mapas já abertos no provedor de reserva — fora do evento de
   // erro do próprio mapa, que não pode ser destruído enquanto o dispara
@@ -628,7 +629,8 @@ async function startMapbox(maps, quiet = false) {
     _mapsProvider = 'mapbox';
     return true;
   } catch {
-    if (!quiet) toast('Mapbox indisponível — usando OpenStreetMap.', 'err');
+    // sem o mapa 3D, o mapa segue com as imagens do próprio Mapbox (mesmo visual)
+    if (!quiet && !mapboxRasterUrl()) toast('Mapbox indisponível — usando OpenStreetMap.', 'err');
     return false;
   }
 }
@@ -926,11 +928,41 @@ function makeMap(elId, center, zoom = 14) {
   }
   const map = L.map(el, { zoomControl: false, attributionControl: true })
     .setView([center.lat, center.lng], zoom);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const osm = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '© OpenStreetMap',
-  }).addTo(map);
-  map._provider = 'osm';
+  });
+  // Mapbox configurado mas sem o mapa 3D (internet lenta, aparelho sem WebGL):
+  // as mesmas imagens do estilo do Mapbox, para o mapa ficar com o mesmo visual.
+  // Se o Mapbox recusar as imagens, este mapa passa para o OpenStreetMap.
+  const raster = mapboxRasterUrl();
+  if (raster) {
+    let fails = 0, swapped = false;
+    const layer = L.tileLayer(raster, {
+      tileSize: 512, zoomOffset: -1, maxZoom: 20,
+      attribution: '© Mapbox © OpenStreetMap',
+    });
+    layer.on('tileerror', () => {
+      if (swapped || ++fails < 4) return;
+      swapped = true; _mapboxRasterOff = true;
+      map.removeLayer(layer); osm().addTo(map); map._provider = 'osm';
+    });
+    layer.addTo(map);
+    map._provider = 'mapbox-raster';
+  } else {
+    osm().addTo(map);
+    map._provider = 'osm';
+  }
   return map;
+}
+
+/** Endereço das imagens do estilo do Mapbox (o mesmo visual do mapa 3D), ou null. */
+let _mapboxRasterOff = false;
+function mapboxRasterUrl() {
+  const token = _mapsConfig?.mapbox_token;
+  if (!token || _mapboxRasterOff) return null;
+  const m = /^mapbox:\/\/styles\/([\w-]+\/[\w-]+)$/.exec(_mapsConfig.style || MAPBOX_DEFAULT_STYLE);
+  if (!m) return null;
+  return `https://api.mapbox.com/styles/v1/${m[1]}/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(token)}`;
 }
 
 function emojiMarker(map, lat, lng, emoji, title = '') {
