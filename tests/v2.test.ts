@@ -760,6 +760,25 @@ test('estabelecimento manual: cadastrar, aparecer na busca e remover', async () 
     { name: 'X', lat: -24.41, lng: -53.52 })).status, 403);
 });
 
+test('mapa: o app informa por que o Google recusou a chave e a central vê no painel', async () => {
+  assert.equal((await pax.req('POST', '/api/geo/map-error',
+    { code: 'RefererNotAllowedMapError', origin: 'https://exemplo.app/passageiro?x=1' })).status, 200);
+  let cfg = (await adm.req('GET', '/api/admin/maps-config')).data;
+  assert.equal(cfg.browser_error.code, 'RefererNotAllowedMapError');
+  assert.equal(cfg.browser_error.origin, 'https://exemplo.app');          // só a origem, sem caminho
+  // código estranho não entra como veio
+  await pax.req('POST', '/api/geo/map-error', { code: '<script>', origin: 'nada' });
+  cfg = (await adm.req('GET', '/api/admin/maps-config')).data;
+  assert.equal(cfg.browser_error.code, 'Desconhecido');
+  assert.equal(cfg.browser_error.origin, '');
+  // sem login não registra
+  assert.equal((await actor().req('POST', '/api/geo/map-error', { code: 'X' })).status, 401);
+  // nova chave do navegador apaga o aviso antigo
+  await adm.req('PUT', '/api/admin/maps-config', { credentials: { GOOGLE_MAPS_BROWSER_KEY: 'AIzaTESTEchaveNova12345' } });
+  assert.equal((await adm.req('GET', '/api/admin/maps-config')).data.browser_error, null);
+  await adm.req('PUT', '/api/admin/maps-config', { credentials: { GOOGLE_MAPS_BROWSER_KEY: '' } });
+});
+
 test('conta: o administrador troca o e-mail de acesso com a senha atual', async () => {
   const a = actor();
   assert.equal((await a.req('POST', '/api/auth/login', { email: 'dono2@teste.com', password: 'senha-admin-v2-teste' })).status, 200);

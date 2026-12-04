@@ -564,9 +564,51 @@ async function googleFailed(message) {
   setTimeout(() => document.dispatchEvent(
     new CustomEvent('maps-provider-changed', { detail: next })), 0);
 }
+/**
+ * O Google só diz o MOTIVO da recusa no console ("Google Maps JavaScript API
+ * error: RefererNotAllowedMapError"). Guardamos esse código para a mensagem
+ * dizer exatamente o que arrumar no Google Cloud.
+ */
+let _gmErrorCode = null;
+(() => {
+  const orig = console.error.bind(console);
+  console.error = (...args) => {
+    try {
+      const m = /Google Maps JavaScript API error:\s*([A-Za-z]+)/.exec(args.map(String).join(' '))
+        || /\b([A-Z][A-Za-z]+MapError)\b/.exec(args.map(String).join(' '));
+      if (m) _gmErrorCode = m[1];
+    } catch { /* nunca atrapalha o log */ }
+    orig(...args);
+  };
+})();
+
+/** Explica, em português, o que arrumar para cada motivo de recusa do Google. */
+function googleKeyProblem(code, site = location.origin) {
+  switch (code) {
+    case 'RefererNotAllowedMapError':
+      return `O endereço ${site} não está liberado na chave do navegador. No Google Cloud → Credenciais → chave do navegador → Sites, adicione ${site}/*`;
+    case 'ApiNotActivatedMapError':
+      return 'A "Maps JavaScript API" não está ativada no projeto do Google Cloud (APIs e serviços → Biblioteca).';
+    case 'ApiTargetBlockedMapError':
+      return 'A chave do navegador não libera a "Maps JavaScript API". No Google Cloud, edite a chave → Restrições de API → marque Maps JavaScript API.';
+    case 'BillingNotEnabledMapError':
+      return 'O faturamento não está ativo no projeto do Google Cloud (vincule um cartão em Faturamento).';
+    case 'InvalidKeyMapError': case 'MissingKeyMapError': case 'ExpiredKeyMapError':
+    case 'DeletedApiProjectMapError': case 'ApiProjectMapError': case 'ProjectDeniedMapError':
+      return 'A chave do navegador está errada, expirou ou o projeto foi apagado. Confira a chave colada no painel (Mapas → Passo 2).';
+    default:
+      return 'Chave do Google Maps recusada (confira a chave, as APIs ativadas e a restrição de site).';
+  }
+}
+
 /** Chamado pelo próprio Google quando a chave não é aceita. */
 window.gm_authFailure = () => {
-  googleFailed('Chave do Google Maps recusada (confira a chave, as APIs ativadas e a restrição de site).');
+  // o Google escreve o motivo no console logo antes ou logo depois desta chamada
+  setTimeout(() => {
+    const code = _gmErrorCode || 'Desconhecido';
+    api('/api/geo/map-error', { method: 'POST', body: { code, origin: location.origin } }).catch(() => { });
+    googleFailed(googleKeyProblem(code));
+  }, 400);
 };
 
 /** Carrega a Maps JavaScript API uma única vez. */

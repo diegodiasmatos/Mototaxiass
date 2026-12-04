@@ -58,8 +58,10 @@ Atenção: é a **Places API (New)**, não a "Places API" antiga.
 3. Clique em **Editar chave de API** e configure:
    - **Nome:** `VAIRO navegador`.
    - **Restrições do aplicativo → Sites** → **Adicionar** →
-     `https://assis-mototaxi.fly.dev/*`. Se o app ganhar outro endereço
-     (domínio próprio), adicione aqui também.
+     `https://assis-mototaxi.fly.dev/*`. **Todo endereço por onde o app é
+     aberto precisa estar aqui**: se ele também abre por outro (domínio
+     próprio, `…vercel.app`), adicione um item para cada um, sempre com `/*`
+     no fim.
    - **Restrições de API → Restringir chave** → marque só
      **Maps JavaScript API**.
 4. **Salvar**.
@@ -116,6 +118,7 @@ Você recebe um e-mail antes de qualquer surpresa na fatura.
 | Teste: "Requests from referer ... are blocked" na rota/busca | a chave de servidor está com restrição de site | chave de servidor sem restrição de aplicativo (item 5) |
 | Teste: "billing" / "BillingNotEnabled" | faturamento não vinculado | item 2 |
 | Mapa cinza com "Esta página não carregou o Google Maps corretamente" | site não está na restrição da chave do navegador, ou falta a Maps JavaScript API | item 4: confira o endereço com `/*` no fim |
+| No app: "Chave do Google Maps recusada…" ou "O endereço … não está liberado…" | o Google recusou a chave do navegador | o app mostra o motivo exato, e o painel (🗺️ Mapas → Passo 3) mostra o mesmo aviso com o endereço que precisa ser liberado |
 | O app continua no mapa antigo | o celular está com a versão antiga | feche e abra o app; confira se o provedor está em "Automático" |
 
 Mudanças nas chaves podem levar até **5 minutos** para valer no Google.

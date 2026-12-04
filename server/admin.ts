@@ -625,6 +625,8 @@ export const adminRoutes: Route[] = [
       cache: cacheStats(),
       usage,
       cache_hours: { route: getSettingNum('cache_route_hours') },
+      // último motivo de recusa da chave do navegador, informado pelo próprio app
+      browser_error: (() => { try { return JSON.parse(getSetting('google_browser_error') || 'null'); } catch { return null; } })(),
     });
   }),
 
@@ -674,6 +676,8 @@ export const adminRoutes: Route[] = [
       setCredential(k, value, user!.id);
       changed.push(value ? `${k} definido` : `${k} removido`);
     }
+    // chave do navegador trocada: o erro antigo deixa de valer
+    if (tokens.some(([k]) => k === 'GOOGLE_MAPS_BROWSER_KEY')) setSetting('google_browser_error', '');
     if (b.provider !== undefined) {
       setSetting('maps_provider', String(b.provider));
       changed.push(`provedor: ${b.provider}`);

@@ -1017,6 +1017,12 @@ async function secMaps() {
       <p class="muted small mb">Faz uma chamada real de mapa, rota de moto, busca e endereço por GPS em cada
         provedor configurado, usando o centro da cidade. Tudo precisa aparecer com ✅. Depois, abra o app do
         passageiro (feche e abra de novo) e confira o mapa.</p>
+      ${m.browser_error ? `<div class="testbar danger mb" style="display:block;line-height:1.5">
+        ⚠️ <b>O mapa do Google foi recusado no app</b> em ${new Date(m.browser_error.at).toLocaleString('pt-BR')}
+        ${m.browser_error.origin ? `(endereço <b>${escapeHtml(m.browser_error.origin)}</b>)` : ''}:<br>
+        ${escapeHtml(googleKeyProblem(m.browser_error.code, m.browser_error.origin || location.origin))}
+        <span class="muted small">· código do Google: ${escapeHtml(m.browser_error.code)}.
+        Depois de corrigir no Google Cloud, espere uns 5 minutos e abra o app de novo.</span></div>` : ''}
       <button class="btn btn-navy btn-sm" id="mp-test">Testar agora</button>
       <div id="mp-result" class="mt"></div>
     </div>
