@@ -272,11 +272,16 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
   if (!offline() && googleEnabled() && !results.some(x => x.number)) {
     try {
       const preds = await googleAutocomplete(q, sessionToken);
+      // Com o Google respondendo, os estabelecimentos vêm DELE: os da base
+      // (cadastro da central, lote da Receita, OpenStreetMap) só aparecem
+      // quando o Google falha, passa do teto do mês ou não acha nada.
+      // Ruas e bairros da base continuam.
+      const baseKept = results.filter(x => x.kind !== 'local');
       const fromGoogle: GeoSearchResult[] = [];
       for (const p of preds ?? []) {
         // mesmo nome de algo que a base já listou: não repete
         const pn = normalize(p.text);
-        if (results.some(x => normalize(x.text).split(',')[0].replace(/\s*\(bairro\)$/, '') === pn)) continue;
+        if (baseKept.some(x => normalize(x.text).split(',')[0].replace(/\s*\(bairro\)$/, '') === pn)) continue;
         fromGoogle.push({
           text: p.text, secondary: p.secondary,
           lat: NaN, lng: NaN, distance_m: 0, in_coverage: true,
@@ -284,9 +289,10 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
         });
       }
       if (fromGoogle.length) {
+        const base = [...baseKept.filter(x => x.in_coverage), ...baseKept.filter(x => !x.in_coverage)];
         // a lista tem 8 linhas: a base não pode ocupar todas e esconder as lojas
-        const keepLocal = Math.max(8 - fromGoogle.length, Math.min(4, results.length));
-        return [...ordered().slice(0, keepLocal), ...fromGoogle].slice(0, 8);
+        const keepLocal = Math.max(8 - fromGoogle.length, Math.min(4, base.length));
+        return [...base.slice(0, keepLocal), ...fromGoogle].slice(0, 8);
       }
     } catch { /* Google fora do ar: segue com a base e os outros serviços */ }
   }
