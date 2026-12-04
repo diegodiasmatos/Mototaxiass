@@ -1,70 +1,89 @@
 <!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
 <style>
-.stage { background: #070708; }
-.bg { background: radial-gradient(780px 640px at 50% 52%, rgba(220,243,2,.17), transparent 70%), radial-gradient(600px 500px at 8% 4%, rgba(220,243,2,.08), transparent 70%), #070708; }
-.grid { opacity: .26; }
-.dot { position: absolute; border-radius: 50%; background: #e7ff00; box-shadow: 0 0 10px #e7ff00; }
-#brand { display: flex; align-items: center; gap: 20px; }
-#brand .tile { width: 92px; height: 92px; border-radius: 26px; }
-#brand .word { font-size: 56px; letter-spacing: .14em; }
-#q { font-weight: 900; letter-spacing: -.04em; line-height: 1.02; }
-#q .hl { color: #e7ff00; text-shadow: 0 0 40px rgba(231,255,0,.45); }
-#pre { font-size: 34px; font-weight: 800; color: #c9c9d1; letter-spacing: .02em; }
-/* recorte real da pesquisa */
-#shot { position: absolute; overflow: hidden; border-radius: 34px; box-shadow: 0 0 0 3px rgba(231,255,0,.6), 0 0 70px rgba(220,243,2,.35), 0 30px 80px rgba(0,0,0,.65); }
-#shot img { position: absolute; left: 0; width: 100%; }
-#shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(180deg, transparent, #202124); }
-#search { position: absolute; display: flex; align-items: center; gap: 18px; padding: 22px 30px; border-radius: 999px; background: #303134;
-  border: 2px solid #5f6368; font-size: 38px; font-weight: 600; color: #e8eaed; box-shadow: 0 18px 50px rgba(0,0,0,.6); z-index: 4; }
-#search .lupa { font-size: 36px; opacity: .8; }
-#search .cur { width: 3px; height: 40px; background: #8ab4f8; }
-#cta { display: flex; align-items: center; gap: 22px; padding: 22px 28px; border-radius: 28px; background: linear-gradient(180deg, #e7ff00, #c7dd00); color: #000;
-  box-shadow: 0 0 60px rgba(220,243,2,.45); }
-#cta .t1 { font-size: 40px; font-weight: 900; letter-spacing: -.02em; line-height: 1.05; }
-#cta .t2 { font-size: 28px; font-weight: 800; margin-top: 6px; }
+.stage { background: #050506; }
+/* raios de luz saindo do centro do print */
+#rays { position: absolute; left: 50%; width: 2600px; height: 2600px; margin-left: -1300px;
+  background: repeating-conic-gradient(from 0deg, rgba(231,255,0,.16) 0deg 7deg, transparent 7deg 18deg);
+  -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 62%); mask-image: radial-gradient(circle, #000 18%, transparent 62%); }
+#glow { position: absolute; left: 50%; width: 1300px; height: 1300px; margin-left: -650px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(220,243,2,.38), transparent 62%); }
+.dot { position: absolute; border-radius: 50%; background: #e7ff00; box-shadow: 0 0 12px #e7ff00; }
+#brand { display: flex; align-items: center; gap: 18px; }
+#brand .tile { width: 84px; height: 84px; border-radius: 24px; }
+#brand .word { font-size: 50px; letter-spacing: .14em; }
+#q { font-weight: 900; letter-spacing: -.05em; line-height: .98; text-transform: uppercase; text-align: center; }
+#q .w { color: #fff; text-shadow: 0 6px 30px rgba(0,0,0,.8); }
+#q .mk { display: inline-block; background: #e7ff00; color: #000; padding: 0 .16em; border-radius: .12em; transform: rotate(-2deg);
+  box-shadow: 0 0 50px rgba(231,255,0,.6), 0 10px 0 #9fb300; margin: .05em 0; }
+#q .mk.b { transform: rotate(1.5deg); }
+#sub2 { font-size: 46px; font-weight: 900; text-align: center; color: #e7ff00; letter-spacing: -.01em; text-shadow: 0 0 30px rgba(231,255,0,.5); }
+#card { position: absolute; transform: rotate(-3deg); border-radius: 36px; overflow: hidden;
+  box-shadow: 0 0 0 5px #e7ff00, 0 0 90px rgba(231,255,0,.7), 0 40px 90px rgba(0,0,0,.8); background: #202124; }
+#card .bar { display: flex; align-items: center; gap: 16px; padding: 22px 28px; background: #303134; color: #e8eaed; font-size: 40px; font-weight: 700; border-bottom: 2px solid #3c4043; }
+#card .bar .g { font-weight: 900; font-size: 44px; letter-spacing: -.02em; }
+#card .bar .g b:nth-child(1){color:#4285f4} #card .bar .g b:nth-child(2){color:#ea4335} #card .bar .g b:nth-child(3){color:#fbbc05} #card .bar .g b:nth-child(4){color:#4285f4} #card .bar .g b:nth-child(5){color:#34a853} #card .bar .g b:nth-child(6){color:#ea4335}
+#card .shot { position: relative; overflow: hidden; }
+#card .shot img { position: absolute; left: 0; width: 100%; }
+#card .shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 110px; background: linear-gradient(180deg, transparent, #202124); }
+#hl { position: absolute; border: 6px solid #e7ff00; border-radius: 16px; box-shadow: 0 0 30px #e7ff00; z-index: 3; }
+#arrow { position: absolute; z-index: 8; filter: drop-shadow(0 0 16px rgba(231,255,0,.8)) drop-shadow(0 8px 18px rgba(0,0,0,.6)); }
+#stamp { position: absolute; z-index: 9; width: 250px; height: 250px; display: grid; place-items: center; text-align: center;
+  background: #ff3b3b; color: #fff; font-weight: 900; font-size: 44px; line-height: .95; letter-spacing: -.02em; transform: rotate(12deg);
+  clip-path: polygon(50% 0%, 61% 11%, 75% 4%, 79% 19%, 95% 21%, 90% 36%, 100% 50%, 90% 64%, 95% 79%, 79% 81%, 75% 96%, 61% 89%, 50% 100%, 39% 89%, 25% 96%, 21% 81%, 5% 79%, 10% 64%, 0% 50%, 10% 36%, 5% 21%, 21% 19%, 25% 4%, 39% 11%);
+  filter: drop-shadow(0 10px 20px rgba(0,0,0,.5)); }
+#stamp span { display: block; font-size: 30px; margin-top: 6px; }
+#cta { display: flex; align-items: center; gap: 24px; padding: 22px 28px; border-radius: 30px; background: linear-gradient(180deg, #f2ff3d, #cfe400); color: #000;
+  box-shadow: 0 0 80px rgba(220,243,2,.6), 0 10px 0 #8ea100; }
 #cta .qr { flex: none; background: #fff; border-radius: 16px; padding: 7px; } #cta .qr img { display: block; }
+#cta .t1 { font-size: 52px; font-weight: 900; letter-spacing: -.03em; line-height: 1; text-transform: uppercase; }
+#cta .t2 { font-size: 30px; font-weight: 800; margin-top: 10px; }
 #disc { font-size: 20px; color: #8b8b96; font-weight: 600; text-align: center; }
-#emoji { font-size: 74px; position: absolute; z-index: 5; filter: drop-shadow(0 8px 20px rgba(0,0,0,.6)); }
 
 /* FEED 1080×1350 */
-body.post #brand { left: 60px; top: 52px; }
-body.post #pre { position: absolute; right: 60px; top: 82px; }
-body.post #q { left: 60px; right: 60px; top: 170px; font-size: 88px; }
-body.post #search { left: 120px; right: 120px; top: 500px; }
-body.post #shot { left: 90px; right: 90px; top: 605px; height: 450px; }
-body.post #shot img { top: -700px; }
-body.post #emoji { right: 40px; top: 545px; transform: rotate(12deg); }
-body.post #cta { position: absolute; left: 60px; right: 60px; top: 1095px; }
-body.post #cta .qr img { width: 130px; height: 130px; }
-body.post #disc { position: absolute; left: 40px; right: 40px; top: 1306px; }
+body.post #rays, body.post #glow { top: 700px; } body.post #rays { margin-top: -1300px; } body.post #glow { margin-top: -650px; }
+body.post #brand { left: 50px; top: 40px; }
+body.post #q { left: 30px; right: 30px; top: 125px; font-size: 92px; line-height: 1.02; }
+body.post #sub2 { position: absolute; left: 0; right: 0; top: 448px; }
+body.post #card { left: 100px; right: 100px; top: 540px; }
+body.post #card .shot { height: 390px; } body.post #card .shot img { top: -695px; }
+body.post #hl { left: 78px; top: 575px; width: 560px; height: 60px; }
+body.post #arrow { left: 730px; top: 470px; width: 200px; }
+body.post #stamp { right: 22px; top: 470px; width: 210px; height: 210px; font-size: 36px; }
+body.post #cta { position: absolute; left: 60px; right: 60px; top: 1105px; }
+body.post #cta .qr img { width: 118px; height: 118px; }
+body.post #disc { position: absolute; left: 30px; right: 30px; top: 1312px; }
 
 /* STORIES 1080×1920 */
-body.story #brand { left: 0; right: 0; top: 250px; justify-content: center; }
-body.story #pre { position: absolute; left: 0; right: 0; top: 375px; text-align: center; }
-body.story #q { left: 50px; right: 50px; top: 430px; font-size: 94px; text-align: center; }
-body.story #search { left: 110px; right: 110px; top: 785px; }
-body.story #shot { left: 70px; right: 70px; top: 890px; height: 520px; }
-body.story #shot img { top: -690px; }
-body.story #emoji { right: 40px; top: 830px; transform: rotate(12deg); }
-body.story #cta { position: absolute; left: 60px; right: 60px; top: 1428px; }
-body.story #cta .qr img { width: 130px; height: 130px; }
-body.story #disc { position: absolute; left: 40px; right: 40px; top: 1640px; }
+body.story #rays, body.story #glow { top: 1060px; } body.story #rays { margin-top: -1300px; } body.story #glow { margin-top: -650px; }
+body.story #brand { left: 0; right: 0; top: 255px; justify-content: center; }
+body.story #q { left: 30px; right: 30px; top: 355px; font-size: 104px; line-height: 1.02; }
+body.story #sub2 { position: absolute; left: 0; right: 0; top: 712px; }
+body.story #card { left: 80px; right: 80px; top: 810px; }
+body.story #card .shot { height: 440px; } body.story #card .shot img { top: -715px; }
+body.story #hl { left: 70px; top: 870px; width: 600px; height: 64px; }
+body.story #arrow { left: 760px; top: 760px; width: 210px; }
+body.story #stamp { right: 24px; top: 745px; width: 210px; height: 210px; font-size: 36px; }
+body.story #cta { position: absolute; left: 60px; right: 60px; top: 1430px; }
+body.story #cta .qr img { width: 120px; height: 120px; }
+body.story #disc { position: absolute; left: 30px; right: 30px; top: 1640px; }
 </style></head><body><div class="stage">
-<div class="bg"></div><div class="grid"></div><div id="dots"></div>
+<div id="glow"></div><div id="rays"></div><div id="dots"></div>
 <div id="brand" class="abs"><div class="tile"><img src="logo.svg" alt=""></div><div class="word">VAIRO</div></div>
-<div id="pre">ASSIS CHATEAUBRIAND – PR</div>
-<div id="q" class="abs">Até o <span class="hl">Google</span> já conhece a <span class="hl">VAIRO!</span><br><span style="font-size:.62em;color:#fff">E você, ainda não?</span></div>
-<div id="search"><span class="lupa">🔍</span><span>VAIRO MOTOTÁXI</span><span class="cur"></span></div>
-<div id="shot"><img src="google_print.jpg" alt="Pesquisa por VAIRO MOTOTÁXI no Google"></div>
-<div id="emoji">👀</div>
+<div id="q" class="abs"><span class="w">Até o </span><span class="mk">Google</span><br><span class="w">já conhece a</span><br><span class="mk b">VAIRO!</span></div>
+<div id="sub2">E VOCÊ, AINDA NÃO? 😱</div>
+<div id="card">
+  <div class="bar"><span>🔍</span><span>VAIRO MOTOTÁXI</span></div>
+  <div class="shot"><img src="google_print.jpg" alt="Pesquisa por VAIRO MOTOTÁXI no Google"></div>
+</div>
+<div id="stamp"><div>PESQUISA<br>AÍ!<span>👀 é sério</span></div></div>
 <div id="cta"><div class="qr"><img src="qr-baixar.svg" alt=""></div>
-  <div><div class="t1">Peça seu mototáxi pelo app 📲</div><div class="t2">assis-mototaxi.fly.dev/baixar</div></div></div>
+  <div><div class="t1">Instale grátis 📲</div><div class="t2">assis-mototaxi.fly.dev/baixar</div></div></div>
 <div id="disc">Visão geral criada por IA na pesquisa do Google · a VAIRO não tem parceria com o Google</div>
 </div>
 <script>
 document.body.className = new URLSearchParams(location.search).get('f') || 'post';
-let s = 9; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+let s = 21; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
 const H = document.body.className === 'story' ? 1920 : 1350; let html = '';
-for (let i = 0; i < 38; i++) { const sz = 2 + rnd() * 4; html += `<span class="dot" style="left:${rnd() * 1080}px;top:${rnd() * H}px;opacity:${.15 + rnd() * .5};width:${sz}px;height:${sz}px"></span>`; }
+for (let i = 0; i < 46; i++) { const sz = 2 + rnd() * 5; html += `<span class="dot" style="left:${rnd() * 1080}px;top:${rnd() * H}px;opacity:${.2 + rnd() * .6};width:${sz}px;height:${sz}px"></span>`; }
 document.getElementById('dots').innerHTML = html;
 </script></body></html>
