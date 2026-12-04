@@ -19,6 +19,9 @@ import { notificationRoutes } from './notification-routes.ts';
 import { locationRoutes } from './location-routes.ts';
 import { walletRoutes } from './wallet.ts';
 import { photoRoutes, migrateLegacyPhotos } from './photos.ts';
+import { empresasRoutes } from './empresas/routes.ts';
+import { initEmpresasDb } from './empresas/schema.ts';
+import { empAccess } from './empresas/core.ts';
 import { startMaintenance } from './maintenance.ts';
 import { sseConnect } from './notify.ts';
 import { appVersion, injectSwVersion, injectHtmlVersion } from './version.ts';
@@ -99,6 +102,10 @@ function serveStatic(res: http.ServerResponse, urlPath: string): boolean {
   if (rel === '/redefinir-senha') rel = '/redefinir-senha.html';
   if (rel === '/excluir-conta') rel = '/excluir-conta.html';
   if (rel === '/baixar' || rel === '/instalar' || rel === '/app') rel = '/baixar.html';
+  if (rel === '/emp' || rel === '/emp/') rel = '/emp/index.html';
+  if (rel === '/emp/motorista') rel = '/emp/motorista.html';
+  if (rel === '/emp/admin') rel = '/emp/admin.html';
+  if (rel === '/emp/rastreio') rel = '/emp/rastreio.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return false; // path traversal
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
@@ -178,7 +185,7 @@ function bootstrapAdmin(): void {
 }
 
 const ALL_ROUTES: Route[] = [
-  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes,
+  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes,
 ];
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -263,6 +270,16 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       return;
     }
 
+    // VAIRO Empresas (em teste): as páginas só existem para quem tem acesso
+    // (central e contas de teste). O rastreio do destinatário é por link.
+    if (pathname === '/emp' || pathname.startsWith('/emp/')) {
+      const track = ['/emp/rastreio', '/emp/rastreio.html', '/emp/rastreio.js', '/emp/emp.css'].includes(pathname);
+      if (req.method === 'GET' && (track || empAccess(user)) && serveStatic(res, pathname)) return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 — página não encontrada');
+      return;
+    }
+
     if (req.method === 'GET' && serveStatic(res, pathname)) return;
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404 — página não encontrada');
@@ -305,6 +322,8 @@ export async function start(opts: StartOptions = {}): Promise<{ server: http.Ser
   installProcessGuards();
   loadEnv();
   initDb(opts.dbPath);
+  // VAIRO Empresas: tabelas próprias (emp_*), fora das migrações do app
+  initEmpresasDb();
   bootstrapAdmin();
   // fotos antigas (base64 dentro do banco) passam para arquivos
   try { migrateLegacyPhotos(); } catch (e: any) { console.error('[fotos]', e?.message); }

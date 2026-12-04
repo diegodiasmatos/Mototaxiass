@@ -74,6 +74,10 @@ export const KINDS: Record<string, KindInfo> = {
   profile_updated: K('conta', 'baixa', { bodySafe: true }),
   account_reactivated: K('conta', 'alta', { bodySafe: true }),
 
+  // ---------- VAIRO Empresas (módulo em teste) ----------
+  emp_offer: K('corrida', 'alta', { push: { title: '📦 Nova entrega disponível', body: 'Abra o app para ver e aceitar.' } }),
+  emp_update: K('corrida', 'normal'),
+
   // ---------- avisos da central (operacionais: chegam a todos, não dá para desligar) ----------
   service_notice: K('avisos', 'normal', { bodySafe: true }),
 

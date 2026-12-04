@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101014">
+  <meta name="robots" content="noindex, nofollow">
+  <title>VAIRO Empresas — Central</title>
+  <link rel="icon" href="/img/icon.svg?v=2" type="image/svg+xml">
+  <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/emp/emp.css">
+</head>
+<body data-area="central" class="emp-wide">
+<header class="topbar">
+  <a class="brand" id="brand" href="/admin"></a>
+  <nav class="areanav emp-nav" aria-label="VAIRO Empresas"></nav>
+  <div class="spacer"></div>
+</header>
+
+<main class="app">
+  <section class="screen">
+    <p><span class="emp-beta">🔒 VAIRO Empresas · central · em teste</span></p>
+
+    <div class="card">
+      <h2>Situação do módulo</h2>
+      <div id="state"></div>
+    </div>
+
+    <div class="card">
+      <h2>Entregas</h2>
+      <div class="emp-row">
+        <input class="input" id="q" type="search" placeholder="Identificador, remetente, destinatário, telefone ou motociclista">
+        <select class="input" id="st"><option value="">Todas</option><option value="problemas">Com problema</option></select>
+      </div>
+      <div id="list" class="mt"></div>
+    </div>
+
+    <div class="card">
+      <h2>Contas de teste</h2>
+      <p class="muted small mb">Enquanto o módulo está desligado, só a central e estas contas o veem. Use contas suas
+        (um remetente e um motociclista aprovado) para testar o fluxo completo.</p>
+      <div class="emp-row"><input class="input" id="t-email" type="email" placeholder="e-mail da conta">
+        <button class="btn btn-primary" type="button" id="t-add">Adicionar conta de teste</button></div>
+      <div id="testers" class="mt"></div>
+    </div>
+
+    <div class="card">
+      <h2>Regras e valores</h2>
+      <div id="settings"></div>
+    </div>
+  </section>
+</main>
+
+<script src="/js/icons.js"></script>
+<script src="/js/common.js"></script>
+<script src="/emp/emp.js"></script>
+<script src="/emp/admin.js"></script>
+</body>
+</html>
