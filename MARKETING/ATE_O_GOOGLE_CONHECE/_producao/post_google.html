@@ -1,0 +1,70 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+.stage { background: #070708; }
+.bg { background: radial-gradient(780px 640px at 50% 52%, rgba(220,243,2,.17), transparent 70%), radial-gradient(600px 500px at 8% 4%, rgba(220,243,2,.08), transparent 70%), #070708; }
+.grid { opacity: .26; }
+.dot { position: absolute; border-radius: 50%; background: #e7ff00; box-shadow: 0 0 10px #e7ff00; }
+#brand { display: flex; align-items: center; gap: 20px; }
+#brand .tile { width: 92px; height: 92px; border-radius: 26px; }
+#brand .word { font-size: 56px; letter-spacing: .14em; }
+#q { font-weight: 900; letter-spacing: -.04em; line-height: 1.02; }
+#q .hl { color: #e7ff00; text-shadow: 0 0 40px rgba(231,255,0,.45); }
+#pre { font-size: 34px; font-weight: 800; color: #c9c9d1; letter-spacing: .02em; }
+/* recorte real da pesquisa */
+#shot { position: absolute; overflow: hidden; border-radius: 34px; box-shadow: 0 0 0 3px rgba(231,255,0,.6), 0 0 70px rgba(220,243,2,.35), 0 30px 80px rgba(0,0,0,.65); }
+#shot img { position: absolute; left: 0; width: 100%; }
+#shot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(180deg, transparent, #202124); }
+#search { position: absolute; display: flex; align-items: center; gap: 18px; padding: 22px 30px; border-radius: 999px; background: #303134;
+  border: 2px solid #5f6368; font-size: 38px; font-weight: 600; color: #e8eaed; box-shadow: 0 18px 50px rgba(0,0,0,.6); z-index: 4; }
+#search .lupa { font-size: 36px; opacity: .8; }
+#search .cur { width: 3px; height: 40px; background: #8ab4f8; }
+#cta { display: flex; align-items: center; gap: 22px; padding: 22px 28px; border-radius: 28px; background: linear-gradient(180deg, #e7ff00, #c7dd00); color: #000;
+  box-shadow: 0 0 60px rgba(220,243,2,.45); }
+#cta .t1 { font-size: 40px; font-weight: 900; letter-spacing: -.02em; line-height: 1.05; }
+#cta .t2 { font-size: 28px; font-weight: 800; margin-top: 6px; }
+#cta .qr { flex: none; background: #fff; border-radius: 16px; padding: 7px; } #cta .qr img { display: block; }
+#disc { font-size: 20px; color: #8b8b96; font-weight: 600; text-align: center; }
+#emoji { font-size: 74px; position: absolute; z-index: 5; filter: drop-shadow(0 8px 20px rgba(0,0,0,.6)); }
+
+/* FEED 1080×1350 */
+body.post #brand { left: 60px; top: 52px; }
+body.post #pre { position: absolute; right: 60px; top: 82px; }
+body.post #q { left: 60px; right: 60px; top: 170px; font-size: 88px; }
+body.post #search { left: 120px; right: 120px; top: 500px; }
+body.post #shot { left: 90px; right: 90px; top: 605px; height: 450px; }
+body.post #shot img { top: -700px; }
+body.post #emoji { right: 40px; top: 545px; transform: rotate(12deg); }
+body.post #cta { position: absolute; left: 60px; right: 60px; top: 1095px; }
+body.post #cta .qr img { width: 130px; height: 130px; }
+body.post #disc { position: absolute; left: 40px; right: 40px; top: 1306px; }
+
+/* STORIES 1080×1920 */
+body.story #brand { left: 0; right: 0; top: 250px; justify-content: center; }
+body.story #pre { position: absolute; left: 0; right: 0; top: 375px; text-align: center; }
+body.story #q { left: 50px; right: 50px; top: 430px; font-size: 94px; text-align: center; }
+body.story #search { left: 110px; right: 110px; top: 785px; }
+body.story #shot { left: 70px; right: 70px; top: 890px; height: 520px; }
+body.story #shot img { top: -690px; }
+body.story #emoji { right: 40px; top: 830px; transform: rotate(12deg); }
+body.story #cta { position: absolute; left: 60px; right: 60px; top: 1428px; }
+body.story #cta .qr img { width: 130px; height: 130px; }
+body.story #disc { position: absolute; left: 40px; right: 40px; top: 1640px; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div><div id="dots"></div>
+<div id="brand" class="abs"><div class="tile"><img src="logo.svg" alt=""></div><div class="word">VAIRO</div></div>
+<div id="pre">ASSIS CHATEAUBRIAND – PR</div>
+<div id="q" class="abs">Até o <span class="hl">Google</span> já conhece a <span class="hl">VAIRO!</span><br><span style="font-size:.62em;color:#fff">E você, ainda não?</span></div>
+<div id="search"><span class="lupa">🔍</span><span>VAIRO MOTOTÁXI</span><span class="cur"></span></div>
+<div id="shot"><img src="google_print.jpg" alt="Pesquisa por VAIRO MOTOTÁXI no Google"></div>
+<div id="emoji">👀</div>
+<div id="cta"><div class="qr"><img src="qr-baixar.svg" alt=""></div>
+  <div><div class="t1">Peça seu mototáxi pelo app 📲</div><div class="t2">assis-mototaxi.fly.dev/baixar</div></div></div>
+<div id="disc">Visão geral criada por IA na pesquisa do Google · a VAIRO não tem parceria com o Google</div>
+</div>
+<script>
+document.body.className = new URLSearchParams(location.search).get('f') || 'post';
+let s = 9; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+const H = document.body.className === 'story' ? 1920 : 1350; let html = '';
+for (let i = 0; i < 38; i++) { const sz = 2 + rnd() * 4; html += `<span class="dot" style="left:${rnd() * 1080}px;top:${rnd() * H}px;opacity:${.15 + rnd() * .5};width:${sz}px;height:${sz}px"></span>`; }
+document.getElementById('dots').innerHTML = html;
+</script></body></html>
