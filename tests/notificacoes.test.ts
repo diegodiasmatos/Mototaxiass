@@ -311,6 +311,48 @@ test('comunicado: só para quem ativou novidades; limite e auditoria', async () 
   assert.equal((await adm.req('POST', '/api/admin/announcements', { title: 'Quatro', body: 'd', audience: 'passenger' })).status, 429);
 });
 
+test('aviso da VAIRO: chega a todos do público (mesmo offline e sem ativar novidades), com push travado ligado', async () => {
+  // mototaxista offline e passageiro que NÃO ativou novidades
+  db.prepare('UPDATE drivers SET online = 0 WHERE user_id = ?').run(driverId);
+  const before = (id: string) => kinds(id).filter(k => k === 'service_notice').length;
+  const d0 = before(driverId), p0 = before(paxId);
+
+  const r = await adm.req('POST', '/api/admin/announcements',
+    { type: 'aviso', title: 'Manutenção hoje às 23h', body: 'O app fica fora do ar das 23h às 23h30.', audience: 'driver' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.type, 'aviso');
+  assert.equal(before(driverId), d0 + 1, 'o mototaxista offline recebeu');
+  assert.equal(before(paxId), p0, 'passageiro não está no público');
+  assert.equal(typeof r.data.phones, 'number');
+
+  // "ambos": o passageiro que não ativou novidades também recebe
+  const r2 = await adm.req('POST', '/api/admin/announcements',
+    { type: 'aviso', title: 'Nova área atendida', body: 'Agora atendemos o Jardim Europa.', audience: 'all' });
+  assert.equal(r2.status, 201);
+  assert.equal(before(paxId), p0 + 1);
+  assert.equal(before(driverId), d0 + 2);
+
+  // ninguém consegue desligar os avisos (nem o push)
+  const prefs = (await pax.req('GET', '/api/notifications/prefs')).data.categories;
+  const av = prefs.find((c: any) => c.key === 'avisos');
+  assert.ok(av && av.lock_inapp && av.lock_push && av.push);
+  assert.equal((await pax.req('PUT', '/api/notifications/prefs', { category: 'avisos', push: false })).status, 400);
+
+  // histórico para a central (e só para ela)
+  const h = await adm.req('GET', '/api/admin/announcements');
+  assert.equal(h.status, 200);
+  assert.equal(h.data.items[0].title, 'Nova área atendida');
+  assert.equal(h.data.items[0].type, 'aviso');
+  assert.equal(h.data.items[0].audience, 'todos');
+  assert.equal((await pax.req('GET', '/api/admin/announcements')).status, 403);
+
+  // limite de 5 avisos por dia (já foram 2)
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await adm.req('POST', '/api/admin/announcements', { type: 'aviso', title: `A${i}`, body: 'b', audience: 'driver' })).status, 201);
+  }
+  assert.equal((await adm.req('POST', '/api/admin/announcements', { type: 'aviso', title: 'A6', body: 'b', audience: 'driver' })).status, 429);
+});
+
 test('inscrição de push: só o dono remove', async () => {
   db.prepare(`INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
     VALUES ('ps_t1', ?, 'https://push.example.test/abc', 'k', 'a', ?)`).run(paxId, Date.now());

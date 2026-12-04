@@ -113,23 +113,56 @@ export const notificationRoutes: Route[] = [
   }),
 
   /**
-   * Comunicado da central (categoria "Novidades e promoções"). Só chega a quem
-   * ATIVOU essa categoria (consentimento). Até 3 por dia.
+   * Mensagem da central para mototaxistas, passageiros ou ambos.
+   *  - type "aviso" (padrão no painel): aviso operacional — chega a TODOS, na
+   *    central de notificações do app e como notificação no celular (mesmo
+   *    com o app fechado ou o mototaxista offline). Até 5 por dia.
+   *  - type "novidade": novidade/promoção — só para quem ATIVOU essa
+   *    categoria (consentimento, LGPD). Até 3 por dia.
    */
   route('POST /api/admin/announcements', 'admin', async ({ req, res, user }) => {
     const b = await readBody(req);
+    const type = b.type === 'aviso' ? 'aviso' : 'novidade';
     const title = reqStr(b.title, 'título', 80);
     const body = reqStr(b.body, 'mensagem', 300);
     const audience = ['passenger', 'driver', 'all'].includes(b.audience) ? b.audience : null;
     if (!audience) throw new ApiError(400, 'Escolha o público: passageiros, mototaxistas ou todos.');
-    if (!rateLimit(`announce:${user!.id}`, 3, 24 * 3600_000)) throw new ApiError(429, 'Limite de 3 comunicados por dia.');
+    const limit = type === 'aviso' ? 5 : 3;
+    if (!rateLimit(`announce:${type}:${user!.id}`, limit, 24 * 3600_000)) {
+      throw new ApiError(429, `Limite de ${limit} ${type === 'aviso' ? 'avisos' : 'novidades'} por dia.`);
+    }
     const roles = audience === 'all' ? ['passenger', 'driver'] : [audience];
     const users = db.prepare(`SELECT id FROM users WHERE blocked = 0 AND role IN (${roles.map(() => '?').join(',')})`)
       .all(...roles) as any[];
+    const kind = type === 'aviso' ? 'service_notice' : 'announcement';
     const key = `announce:${now()}`;
     let sent = 0;
-    for (const u of users) if (notify(u.id, 'announcement', title, { body, eventKey: key })) sent++;
-    audit(user!.id, 'announcement', 'notifications', undefined, `${title} · público: ${audience} · ${sent} de ${users.length}`);
-    json(res, 201, { ok: true, sent, audience_total: users.length });
+    for (const u of users) if (notify(u.id, kind, title, { body, eventKey: key })) sent++;
+    // quantos têm a notificação do celular ativada (recebem com o app fechado)
+    const ids = users.map(u => u.id);
+    const phones = ids.length ? (db.prepare(`SELECT COUNT(DISTINCT user_id) c FROM push_subscriptions
+      WHERE user_id IN (${ids.map(() => '?').join(',')})`).get(...ids) as any).c : 0;
+    const audLabel = audience === 'all' ? 'todos' : audience === 'driver' ? 'mototaxistas' : 'passageiros';
+    audit(user!.id, type === 'aviso' ? 'service_notice' : 'announcement', 'notifications', undefined,
+      JSON.stringify({ title, body, audience: audLabel, sent, total: users.length, phones }));
+    json(res, 201, { ok: true, type, sent, audience_total: users.length, phones });
+  }),
+
+  /** Histórico dos avisos e novidades enviados (da auditoria). */
+  route('GET /api/admin/announcements', 'admin', ({ res }) => {
+    const rows = db.prepare(`SELECT a.action, a.details, a.created_at, u.name admin_name FROM admin_audit_logs a
+      LEFT JOIN users u ON u.id = a.admin_id
+      WHERE a.action IN ('service_notice','announcement') ORDER BY a.created_at DESC LIMIT 30`).all() as any[];
+    json(res, 200, {
+      items: rows.map(r => {
+        let d: any = null;
+        try { d = JSON.parse(r.details); } catch { /* registro antigo, em texto */ }
+        return {
+          type: r.action === 'service_notice' ? 'aviso' : 'novidade', at: r.created_at, admin: r.admin_name,
+          title: d?.title ?? r.details, body: d?.body ?? null, audience: d?.audience ?? null,
+          sent: d?.sent ?? null, total: d?.total ?? null, phones: d?.phones ?? null,
+        };
+      }),
+    });
   }),
 ];
