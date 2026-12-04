@@ -1,0 +1,178 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="studio.css">
+<style>
+.stage { background: #070708; }
+.bg { background: radial-gradient(900px 800px at 50% 42%, rgba(220,243,2,.13), transparent 70%), radial-gradient(700px 500px at 90% 95%, rgba(133,223,1,.08), transparent 70%), #070708; }
+.scene { position: absolute; inset: 0; overflow: hidden; }
+/* S1 — pesquisa no Google */
+#gwrap { position: absolute; left: 50%; top: 0; width: 923px; height: 2000px; transform-origin: 50% 0; }
+#gwrap img { width: 100%; height: 100%; display: block; border-radius: 40px; box-shadow: 0 40px 120px rgba(0,0,0,.7), 0 0 0 3px #26262c; }
+#ghl { position: absolute; left: 28px; top: 700px; width: 868px; height: 790px; border-radius: 30px; border: 6px solid #e7ff00;
+  box-shadow: 0 0 50px rgba(231,255,0,.7), inset 0 0 40px rgba(231,255,0,.15); }
+#vig { position: absolute; inset: 0; background: radial-gradient(closest-side, transparent 55%, rgba(0,0,0,.75)); pointer-events: none; }
+#hook { left: 0; right: 0; top: 0; padding: 120px 50px 90px; text-align: center; z-index: 5; background: linear-gradient(180deg, rgba(7,7,8,.95) 55%, transparent); }
+#hook .h1 { font-size: 92px; text-shadow: 0 6px 30px rgba(0,0,0,.9); }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 30; pointer-events: none; }
+#disc { left: 40px; right: 40px; bottom: 34px; text-align: center; font-size: 22px; color: #a3a3ad; font-weight: 600; z-index: 21; }
+/* S2 — marca */
+#brand { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
+#brand .tile { width: 300px; height: 300px; border-radius: 82px; }
+#brand .word { font-size: 150px; letter-spacing: .14em; margin-left: .14em; }
+#brand .mt { font-size: 52px; font-weight: 900; letter-spacing: .32em; color: #e7ff00; margin-left: .32em; }
+#rings { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; }
+.rg { position: absolute; border: 3px solid rgba(231,255,0,.5); border-radius: 50%; }
+/* celulares */
+.phone .scr img { object-position: top; }
+.lbl { position: absolute; padding: 14px 26px; border-radius: 20px; background: #e7ff00; color: #000; font-weight: 900; font-size: 36px; z-index: 6; box-shadow: 0 12px 34px rgba(0,0,0,.55); }
+.lbl.g { background: #85df01; } .lbl.d { background: #17171d; color: #e7ff00; border: 2px solid rgba(231,255,0,.6); }
+.chip2 { position: absolute; padding: 16px 26px; border-radius: 22px; background: rgba(23,23,29,.95); border: 2px solid rgba(231,255,0,.5); color: #fff; font-weight: 800; font-size: 36px; z-index: 6; box-shadow: 0 16px 40px rgba(0,0,0,.55); }
+.chip2 em { font-style: normal; color: #e7ff00; }
+/* S4 — cidade */
+#city img { position: absolute; left: 50%; top: 50%; width: 1600px; height: 2400px; margin: -1200px 0 0 -800px; filter: saturate(.55) brightness(.62) contrast(1.15); }
+#cityTint { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7,7,8,.8), rgba(7,7,8,.1) 35%, rgba(7,7,8,.1) 65%, rgba(7,7,8,.85)), radial-gradient(500px 500px at 50% 50%, rgba(220,243,2,.12), transparent 70%); }
+#pin { position: absolute; left: 540px; top: 960px; width: 0; height: 0; }
+#pin .pc { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: #e7ff00; box-shadow: 0 0 30px #e7ff00; }
+#pin .pr { position: absolute; border: 4px solid rgba(231,255,0,.7); border-radius: 50%; }
+#cname { left: 0; right: 0; top: 300px; text-align: center; }
+#cname .h1 { font-size: 104px; } #cname .tag { font-size: 34px; margin-top: 20px; }
+/* S5 — final */
+#end { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+  background: radial-gradient(800px 800px at 50% 42%, rgba(220,243,2,.18), transparent 70%), #070708; }
+#end .tile { width: 250px; height: 250px; border-radius: 70px; }
+#end .word { font-size: 128px; letter-spacing: .14em; margin-left: .14em; }
+#end .mt { font-size: 50px; font-weight: 900; letter-spacing: .3em; color: #e7ff00; margin-left: .3em; }
+#end .q { font-size: 70px; width: 980px; }
+#end .sl { font-size: 40px; color: #d8d8d9; font-weight: 800; }
+#end .info { display: grid; gap: 16px; justify-items: center; margin-top: 10px; }
+#end .info div { display: inline-flex; align-items: center; gap: 16px; padding: 18px 30px; border-radius: 24px; background: rgba(23,23,29,.95); border: 2px solid rgba(231,255,0,.5); font-size: 38px; font-weight: 800; }
+#end .info i { font-style: normal; color: #e7ff00; }
+#grid2 { position: absolute; inset: -200px; opacity: .3; background-image: linear-gradient(rgba(231,255,0,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(231,255,0,.08) 1px, transparent 1px); background-size: 80px 80px; }
+#sub { left: 50px; right: 50px; bottom: 110px; text-align: center; z-index: 20; }
+#sub > span { display: inline; font-size: 44px; font-weight: 800; line-height: 1.5; color: #fff; padding: 8px 20px;
+  background: rgba(0,0,0,.82); border-radius: 14px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#sub .hl { color: #e7ff00; }
+</style></head><body><div class="stage">
+<div class="bg"></div><div class="grid"></div>
+
+<div class="scene" id="s1">
+  <div id="gwrap"><img src="google_print.jpg" alt=""><div id="ghl"></div></div>
+  <div id="vig"></div>
+  <div id="hook" class="abs"><div class="h1">Até o <span class="hl">Google</span> já conhece a <span class="hl">VAIRO</span>!</div></div>
+</div>
+
+<div class="scene" id="s2">
+  <div id="rings"></div>
+  <div id="brand" class="scene"><div class="tile" id="blg"><img src="logo.svg" alt=""></div><div class="word" id="bw">VAIRO</div><div class="mt" id="bmt">MOTOTÁXI</div></div>
+  <div class="phone" id="ph0" style="width:520px;height:1126px;left:280px;top:760px"><div class="notch"></div><div class="scr"><img src="s_inicio.png" alt=""></div></div>
+</div>
+
+<div class="scene" id="s3">
+  <div class="phone" id="pA" style="width:440px;height:953px;left:70px;top:520px"><div class="notch"></div><div class="scr"><img id="imA" src="p_rota.png" alt=""></div></div>
+  <div class="phone" id="pB" style="width:440px;height:953px;left:570px;top:560px"><div class="notch"></div><div class="scr"><img id="imB" src="m_painel.png" alt=""></div></div>
+  <div class="lbl" id="lA" style="left:140px;top:440px">🙋 Passageiro</div>
+  <div class="lbl g" id="lB" style="left:620px;top:480px">🏍️ Mototaxista</div>
+  <div class="phone" id="pC" style="width:520px;height:1126px;left:280px;top:470px"><div class="notch"></div><div class="scr"><img src="p_preco.png" alt=""></div></div>
+  <div class="chip2" id="c1" style="left:60px;top:640px">💰 Preço <em>antes</em> de pedir</div>
+  <div class="chip2" id="c2" style="right:60px;top:1050px">📍 Acompanhe <em>no mapa</em></div>
+  <div class="phone" id="pD" style="width:520px;height:1126px;left:280px;top:470px"><div class="notch"></div><div class="scr"><img src="e_empresa.png" alt=""></div></div>
+  <div class="lbl d" id="lD" style="left:50%;top:380px;transform:translateX(-50%)">🏪 Empresas · em breve</div>
+</div>
+
+<div class="scene" id="s4">
+  <div id="city"><img src="cidade_mapa.png" alt=""></div>
+  <div id="cityTint"></div>
+  <div id="pin"><div class="pr" id="pr1"></div><div class="pr" id="pr2"></div><div class="pc"></div></div>
+  <div id="cname" class="abs"><div class="h1">Assis <span class="hl">Chateaubriand</span></div><div><span class="tag">PARANÁ · NOSSA CIDADE</span></div></div>
+</div>
+
+<div class="scene" id="s5">
+  <div id="grid2"></div>
+  <div id="end" class="scene">
+    <div class="tile" id="elg"><img src="logo.svg" alt=""></div>
+    <div class="word" id="ew">VAIRO</div>
+    <div class="mt" id="emt">MOTOTÁXI</div>
+    <div class="h1 q" id="eq">Falta você <span class="hl">conhecer de verdade!</span></div>
+    <div class="sl" id="esl">Mobilidade e mototáxi · Empresas em breve</div>
+    <div class="info" id="einfo"><div>📸 Instagram: <i>VAIRO MOTOTÁXI</i></div><div><i>➜</i> assis-mototaxi.fly.dev</div></div>
+  </div>
+</div>
+
+<div id="disc" class="abs">Visão geral criada por IA na pesquisa do Google · a VAIRO não tem parceria com o Google</div>
+<div id="sub" class="abs"><span id="subt"></span></div>
+<div id="flash"></div>
+</div>
+<script src="studio.js"></script><script>
+const { show, prog, ease, out3, back, clamp } = studio;
+const $ = id => document.getElementById(id);
+window.DURATION = 46.5;
+const SUBS = [
+  [0.4, 3.4, 'Pera aí… Você já pesquisou a <span class="hl">VAIRO MOTOTÁXI</span> no Google?'],
+  [3.9, 8.7, 'Porque olha só… até o Google já está falando da <span class="hl">VAIRO</span>! E você ainda não conhece?'],
+  [9.1, 13.5, 'Uma nova maneira de conectar pessoas e mobilidade chegou a <span class="hl">Assis Chateaubriand</span>!'],
+  [13.8, 18.0, 'Com a <span class="hl">VAIRO</span>, passageiros e mototaxistas se conectam em uma única plataforma.'],
+  [18.2, 25.2, 'Peça seu mototáxi pelo celular, veja o preço antes e acompanhe tudo no mapa. E, em breve, <span class="hl">soluções para empresas</span>.'],
+  [25.6, 33.0, 'Uma iniciativa que nasce aqui, na nossa cidade, para aproximar pessoas, criar oportunidades e transformar a maneira como nos movimentamos.'],
+  [33.3, 37.6, 'Agora que você já sabe que a <span class="hl">VAIRO</span> existe, falta uma coisa: conhecer de verdade!'],
+  [37.9, 44.2, '<span class="hl">VAIRO MOTOTÁXI</span>. A mobilidade da nossa cidade está evoluindo. E você faz parte dessa história!'],
+];
+// rings da marca
+let rh = ''; for (let i = 0; i < 4; i++) rh += `<div class="rg" id="rg${i}"></div>`; $('rings').innerHTML = rh;
+let lastSub = '';
+const scene = (id, a, b, d = .45) => { const el = $(id); const i = out3(prog(window._t, a, a + d)), o = b == null ? 1 : 1 - ease(prog(window._t, b, b + d)); el.style.opacity = Math.min(i, o); el.style.visibility = Math.min(i, o) <= .001 ? 'hidden' : 'visible'; };
+window.render = async t => {
+  window._t = t;
+  // ===== S1: Google =====
+  scene('s1', 0, 8.6, .3);
+  // começa mostrando a tela inteira e aproxima na Visão geral da IA
+  const z = ease(prog(t, 0.6, 3.2));
+  const sc = 0.78 + (1.15 - 0.78) * z;                       // aproxima
+  const Y = 180 + ((900 - 1080 * 1.15) - 180) * z;           // leva o resumo da IA ao centro
+  const shake = (t > 3.6 && t < 4.0) ? Math.sin(t * 90) * 12 * (1 - prog(t, 3.6, 4.0)) : 0;
+  $('gwrap').style.transform = `translate(calc(-50% + ${shake}px), ${Y}px) scale(${sc})`;
+  $('ghl').style.opacity = Math.min(1, prog(t, 2.6, 3.2)) * (0.75 + 0.25 * Math.sin(t * 6));
+  show($('hook'), t, 3.7, 8.4, { d: .35, y: -40, s: .2, blur: 0 });
+  $('flash').style.opacity = Math.max(0, .7 - Math.abs(t - 3.62) * 4) + Math.max(0, .4 - Math.abs(t - 8.85) * 3) + Math.max(0, .35 - Math.abs(t - 37.85) * 2.5);
+  $('disc').style.opacity = t < 8.6 ? Math.min(1, prog(t, 0.5, 1.2)) : 0;
+  // ===== S2: marca =====
+  scene('s2', 8.7, 13.5, .35);
+  $('blg').style.transform = `scale(${.4 + .6 * back(prog(t, 8.8, 9.6))}) rotate(${(1 - out3(prog(t, 8.8, 9.6))) * -25}deg)`;
+  show($('bw'), t, 9.3, null, { d: .5, y: 40 }); show($('bmt'), t, 9.7, null, { d: .5, y: 30 });
+  for (let i = 0; i < 4; i++) { const p = ((t - 8.8) * .55 + i * .25) % 1; const r = 180 + p * 650; const el = $('rg' + i);
+    el.style.width = el.style.height = 2 * r + 'px'; el.style.left = el.style.top = -r + 'px'; el.style.opacity = (1 - p) * .6 * (t > 8.8 ? 1 : 0); }
+  $('rings').style.top = '760px';
+  $('brand').style.transform = `translateY(${-330 * ease(prog(t, 11.0, 11.8))}px) scale(${1 - .3 * ease(prog(t, 11.0, 11.8))})`;
+  show($('ph0'), t, 11.2, null, { d: .7, y: 400, s: .05, blur: 0 });
+  // ===== S3: app =====
+  scene('s3', 13.4, 25.3, .35);
+  $('pA').dataset.base = 'rotate(-5deg)'; $('pB').dataset.base = 'rotate(5deg)';
+  show($('pA'), t, 13.6, 18.1, { d: .6, y: 300, blur: 0 }); show($('pB'), t, 13.9, 18.1, { d: .6, y: 300, blur: 0 });
+  show($('lA'), t, 14.4, 18.0, { d: .35, y: -20 }); show($('lB'), t, 15.6, 18.0, { d: .35, y: -20 });
+  show($('pC'), t, 18.3, 23.1, { d: .6, y: 300, blur: 0 });
+  $('pC').querySelector('img').style.transform = `translateY(${-90 * ease(prog(t, 19.5, 22.5))}px)`;
+  show($('c1'), t, 19.0, 23.0, { d: .4, y: 30, s: .1 }); show($('c2'), t, 20.6, 23.0, { d: .4, y: 30, s: .1 });
+  show($('pD'), t, 23.2, null, { d: .5, y: 200, blur: 0 }); show($('lD'), t, 23.5, null, { d: .35, y: -20 });
+  $('lD').dataset.base = 'translateX(-50%)';
+  // ===== S4: cidade =====
+  scene('s4', 25.2, 33.1, .4);
+  const cz = 1.0 + .55 * ease(prog(t, 25.2, 33.2));
+  $('city').style.transform = `scale(${cz}) translate(${12 * Math.sin(t * .4)}px, ${-40 * prog(t, 25.2, 33.2)}px)`;
+  $('city').style.position = 'absolute'; $('city').style.inset = '0';
+  for (const [id, off] of [['pr1', 0], ['pr2', .5]]) { const p = ((t * .7) + off) % 1, r = 30 + p * 160; const el = $(id);
+    el.style.width = el.style.height = 2 * r + 'px'; el.style.left = el.style.top = -r + 'px'; el.style.opacity = 1 - p; }
+  show($('cname'), t, 26.0, null, { d: .6, y: 40 });
+  // ===== S5: final =====
+  scene('s5', 33.0, null, .45);
+  $('grid2').style.transform = `translateY(${(t * 20) % 80}px)`;
+  $('elg').style.transform = `scale(${.4 + .6 * back(prog(t, 33.2, 34.0))})`;
+  show($('ew'), t, 33.6, null, { d: .5, y: 30 }); show($('emt'), t, 34.0, null, { d: .5, y: 30 });
+  show($('eq'), t, 35.2, 37.6, { d: .5, y: 40 });
+  show($('esl'), t, 38.2, null, { d: .5, y: 30 }); show($('einfo'), t, 39.0, null, { d: .5, y: 40 });
+  $('eq').style.position = t > 37.6 ? 'absolute' : 'static';
+  // legenda
+  const s = SUBS.find(x => t >= x[0] && t < x[1] + .15);
+  const html = s ? s[2] : '';
+  if (html !== lastSub) { $('subt').innerHTML = html; lastSub = html; }
+  $('sub').style.opacity = s ? Math.min(1, (t - s[0]) * 6, (s[1] + .15 - t) * 6) : 0;
+  $('sub').style.bottom = t < 8.6 ? '110px' : '80px';
+  await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
+};
+</script></body></html>
