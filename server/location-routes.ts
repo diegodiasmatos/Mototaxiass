@@ -31,6 +31,20 @@ export const locationRoutes: Route[] = [
     json(res, 200, { ok: true });
   }),
 
+  /**
+   * O app avisa por que o Google recusou a chave do navegador (o motivo só
+   * aparece no console do navegador). A central vê no painel de Mapas.
+   */
+  route('POST /api/geo/map-error', 'any', async ({ req, res, ip }) => {
+    if (!rateLimit(`maperr:${ip}`, 10, 60_000)) { json(res, 200, { ok: true }); return; }
+    const b = await readBody(req);
+    const code = typeof b.code === 'string' && /^[A-Za-z]{3,60}$/.test(b.code) ? b.code : 'Desconhecido';
+    let origin = '';
+    try { origin = new URL(String(b.origin || '')).origin.slice(0, 200); } catch { /* sem origem */ }
+    setSetting('google_browser_error', JSON.stringify({ code, origin, at: now() }));
+    json(res, 200, { ok: true });
+  }),
+
   route('GET /api/admin/geo-usage', 'admin', ({ res }) => {
     json(res, 200, usageReport());
   }),

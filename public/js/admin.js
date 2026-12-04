@@ -942,6 +942,92 @@ async function secMaps() {
       dentro da área atendida, além das ruas da base local.</div>` : ''}
 
     <div class="card">
+      <h3>Passo 1 · Criar as chaves do Google Maps <span class="pill ${m.has_google_key ? 'green' : 'gray'}">${m.has_google_key ? 'chave salva' : 'sem chave'}</span></h3>
+      <p class="muted small mb">O Google Maps tem o mapa mais completo da cidade (comércio, ruas e números),
+        rota de <b>moto</b> e busca de lojas pelo nome. Faça uma vez, no computador:</p>
+      <ol class="muted small" style="padding-left:18px;line-height:1.9">
+        <li>Entre em <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>
+          com a conta Google da empresa e crie um <b>projeto</b> (ex.: "VAIRO").</li>
+        <li>Em <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener">Faturamento</a>,
+          vincule um <b>cartão</b> ao projeto. O Google exige, mas há uso gratuito por mês — confira os valores atuais
+          na <a href="https://mapsplatform.google.com/pricing/" target="_blank" rel="noopener">página de preços</a>.</li>
+        <li>Em <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener">APIs e serviços → Biblioteca</a>,
+          ative as 4: <b>Maps JavaScript API</b>, <b>Routes API</b>, <b>Places API (New)</b> e <b>Geocoding API</b>.</li>
+        <li>Em <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credenciais</a> →
+          <b>Criar credenciais → Chave de API</b>. Esta é a <b>chave do navegador</b>. Edite-a:
+          <i>Restrições do aplicativo</i> → <b>Sites</b> → adicione <b>${escapeHtml(location.origin)}/*</b>;
+          <i>Restrições de API</i> → só <b>Maps JavaScript API</b>.</li>
+        <li>Crie uma <b>segunda chave</b> — a <b>chave de servidor</b>: <i>Restrições do aplicativo</i> → <b>Nenhuma</b>;
+          <i>Restrições de API</i> → <b>Routes API</b>, <b>Places API (New)</b> e <b>Geocoding API</b>.</li>
+        <li>Em <a href="https://console.cloud.google.com/billing/budgets" target="_blank" rel="noopener">Orçamentos e alertas</a>,
+          crie um <b>alerta de orçamento</b> (ex.: R$ 50/mês) para ser avisado por e-mail antes de qualquer surpresa.</li>
+      </ol>
+      <p class="muted small">O app também tem tetos mensais próprios, abaixo da cota grátis de cada serviço do Google
+        (cartão "💰 Consumo dos mapas", mais abaixo): passou do teto, ele usa o mapa gratuito até o mês virar.</p>
+    </div>
+
+    <div class="card">
+      <h3>Passo 2 · Colar as chaves e escolher o mapa</h3>
+      <p class="muted small mb">Ficam cifradas no banco. Campo em branco não altera o que já está salvo.</p>
+      ${cred('GOOGLE_MAPS_BROWSER_KEY', 'Chave do navegador (Google Maps)',
+    'A do item 4: desenha o mapa nos aplicativos. Vai para o navegador (é pública por natureza) — por isso a restrição por site.')}
+      ${cred('GOOGLE_MAPS_SERVER_KEY', 'Chave de servidor (Google)',
+    'A do item 5: rotas, busca de lojas e endereços. Usada só pelo servidor; <b>nunca</b> vai para o navegador.')}
+      <div class="field">
+        <label>Provedor de mapas</label>
+        <select class="input" id="mp-provider">
+          <option value="auto" ${m.provider === 'auto' ? 'selected' : ''}>Automático — Google Maps se houver chave; senão Mapbox; senão OpenStreetMap</option>
+          <option value="google" ${m.provider === 'google' ? 'selected' : ''}>Google Maps (Mapbox e OpenStreetMap de reserva)</option>
+          <option value="mapbox" ${m.provider === 'mapbox' ? 'selected' : ''}>Mapbox (não usa o Google)</option>
+          <option value="osm" ${m.provider === 'osm' ? 'selected' : ''}>Forçar OpenStreetMap (sem custo)</option>
+        </select>
+        <p class="muted small" style="margin-top:4px">Deixe em <b>Automático</b>: com a chave do Google salva, o Google é usado.</p>
+      </div>
+      <details class="mt">
+        <summary class="small" style="cursor:pointer"><b>Reserva opcional: Mapbox</b> (só se quiser um segundo provedor pago)</summary>
+        <ol class="muted small mt" style="padding-left:18px;line-height:1.9">
+          <li>Crie a conta em <a href="https://account.mapbox.com/" target="_blank" rel="noopener">account.mapbox.com</a>
+            (há franquia gratuita mensal — confira os limites atuais na página de preços).</li>
+          <li>Na página <b>Tokens</b>, copie o <b>Default public token</b> (começa com <b>pk.</b>).</li>
+          <li>Se restringir o token por URL, crie um <b>segundo token sem restrição</b> para o servidor.</li>
+        </ol>
+        ${cred('MAPBOX_PUBLIC_TOKEN', 'Token público do Mapbox (pk.)',
+    'Desenha o mapa quando o Mapbox é o provedor (ou quando o Google falha).')}
+        ${cred('MAPBOX_SERVER_TOKEN', 'Token de servidor do Mapbox (opcional)',
+    'Só se o token público tiver restrição de URL. Usado apenas pelo servidor.')}
+        ${cred('GOOGLE_GEOCODING_KEY', 'Chave do Google só para números de casa (opcional)',
+    'Só para quem usa o Mapbox como provedor. Com o Google Maps configurado acima, deixe em branco — a chave de servidor já faz isso.')}
+        <div class="field">
+          <label>Estilo do mapa (Mapbox)</label>
+          <select class="input" id="mp-style">
+            ${Object.entries(m.styles).map(([url, nome]) =>
+      `<option value="${escapeHtml(url)}" ${m.style === url ? 'selected' : ''}>${escapeHtml(nome)}</option>`).join('')}
+          </select>
+        </div>
+      </details>
+      <div class="field mt"><label>Validade do cache de rotas (horas)</label>
+        <input class="input" id="ch-route" type="number" min="0" max="8760" value="${m.cache_hours.route}">
+        <p class="muted small" style="margin-top:4px">A mesma rota não é pedida duas vezes ao provedor
+          dentro desse prazo (no Google, no máximo 30 dias). Use 0 para desligar.</p></div>
+      <button class="btn btn-primary" id="mp-save">Salvar chaves e configuração</button>
+    </div>
+
+    <div class="card">
+      <h3>Passo 3 · Testar em ${escapeHtml(m.city_name)}</h3>
+      <p class="muted small mb">Faz uma chamada real de mapa, rota de moto, busca e endereço por GPS em cada
+        provedor configurado, usando o centro da cidade. Tudo precisa aparecer com ✅. Depois, abra o app do
+        passageiro (feche e abra de novo) e confira o mapa.</p>
+      ${m.browser_error ? `<div class="testbar danger mb" style="display:block;line-height:1.5">
+        ⚠️ <b>O mapa do Google foi recusado no app</b> em ${new Date(m.browser_error.at).toLocaleString('pt-BR')}
+        ${m.browser_error.origin ? `(endereço <b>${escapeHtml(m.browser_error.origin)}</b>)` : ''}:<br>
+        ${escapeHtml(googleKeyProblem(m.browser_error.code, m.browser_error.origin || location.origin))}
+        <span class="muted small">· código do Google: ${escapeHtml(m.browser_error.code)}.
+        Depois de corrigir no Google Cloud, espere uns 5 minutos e abra o app de novo.</span></div>` : ''}
+      <button class="btn btn-navy btn-sm" id="mp-test">Testar agora</button>
+      <div id="mp-result" class="mt"></div>
+    </div>
+
+    <div class="card">
       <h3>📍 Base local de endereços <span class="pill ${m.address_base.total ? 'green' : 'gray'}">
         ${m.address_base.total ? m.address_base.total + ' endereços' : 'não baixada'}</span></h3>
       <p class="muted small mb">Baixa <b>todas as ruas, bairros e estabelecimentos</b> da cidade
@@ -1022,85 +1108,6 @@ async function secMaps() {
         <div class="li-sub">${escapeHtml(h.reason)}${h.detail ? ' · ' + escapeHtml(h.detail) : ''}</div></div></div>`).join('')}
     </div>` : ''}
 
-    <div class="card">
-      <h3>Google Maps · mapa, rotas de moto e busca de lojas pelo nome</h3>
-      <ol class="muted small" style="padding-left:18px;line-height:1.9">
-        <li>Entre em <a href="https://console.cloud.google.com/google/maps-apis" target="_blank" rel="noopener">console.cloud.google.com</a>,
-          crie um projeto e <b>ative o faturamento</b> (o Google exige cartão; há franquia gratuita mensal —
-          confira os limites e preços atuais na página de preços da Google Maps Platform).</li>
-        <li>Em <b>APIs e serviços → Biblioteca</b>, ative: <b>Maps JavaScript API</b>, <b>Routes API</b>,
-          <b>Places API (New)</b> e <b>Geocoding API</b>.</li>
-        <li>Em <b>Credenciais</b>, crie uma chave de API. Para começar, uma chave só basta: cole-a em
-          "Chave do navegador" abaixo.</li>
-        <li>Recomendado antes de divulgar: restrinja essa chave ao endereço do seu site
-          (<b>Sites</b> → <i>https://seudominio.com.br/*</i>) e crie uma <b>segunda chave</b>, sem restrição de site
-          e limitada às APIs Routes, Places e Geocoding, para colar em "Chave de servidor".</li>
-        <li>Defina um <b>limite de gastos/alerta de orçamento</b> no Google Cloud para não ter surpresa na fatura.</li>
-      </ol>
-      ${cred('GOOGLE_MAPS_BROWSER_KEY', 'Chave do navegador (Google Maps)',
-    'Desenha o mapa nos aplicativos — vai para o navegador, é pública por natureza. Sem chave de servidor, também calcula rotas e faz as buscas.')}
-      ${cred('GOOGLE_MAPS_SERVER_KEY', 'Chave de servidor (Google, opcional)',
-    'Só é necessária se a chave do navegador tiver restrição de site. Usada apenas pelo backend; <b>nunca</b> vai para o navegador.')}
-      <p class="muted small mb">Com a chave salva e o provedor em "Automático" ou "Google Maps", o mapa, as rotas
-        (em modo motocicleta) e a busca passam para o Google. O Mapbox e o OpenStreetMap ficam de reserva
-        se o Google falhar. Depois de salvar, use "Testar agora" mais abaixo.</p>
-      <button class="btn btn-primary" id="mp-save-google" type="button">Salvar chaves do Google</button>
-    </div>
-
-    <div class="card">
-      <h3>Passo 1 · Criar a conta e o token no Mapbox</h3>
-      <ol class="muted small" style="padding-left:18px;line-height:1.9">
-        <li>Crie a conta em <a href="https://account.mapbox.com/" target="_blank" rel="noopener">account.mapbox.com</a>
-          (há franquia gratuita mensal de mapas, rotas e buscas — confira os limites atuais na página de preços).</li>
-        <li>Na página <b>Tokens</b>, copie o <b>Default public token</b> ou crie um novo. Ele começa com <b>pk.</b></li>
-        <li>Recomendado: em <b>URL restrictions</b> do token, informe o endereço do seu site
-          (ex.: <i>https://seudominio.com.br</i>). Assim ninguém usa o seu token em outro site.</li>
-        <li>Se você restringir por URL, crie um <b>segundo token sem restrição</b> para o servidor
-          (rotas e busca de endereços são chamadas pelo backend, que não tem URL) e cole-o no campo
-          "Token de servidor" abaixo.</li>
-      </ol>
-    </div>
-
-    <div class="card">
-      <h3>Passo 2 · Colar o token</h3>
-      <p class="muted small mb">Fica cifrado no banco. Campos em branco não alteram o que já está salvo.</p>
-      ${cred('MAPBOX_PUBLIC_TOKEN', 'Token público (pk.)',
-    'Desenha o mapa nos aplicativos — vai para o navegador, é público por natureza. Sem token de servidor, também calcula rotas e busca endereços.')}
-      ${cred('MAPBOX_SERVER_TOKEN', 'Token de servidor (opcional)',
-    'Só é necessário se o token público tiver restrição de URL. Usado apenas pelo backend; <b>nunca</b> vai para o navegador.')}
-      ${cred('GOOGLE_GEOCODING_KEY', 'Chave do Google para números de casa (opcional)',
-    'Só para quem usa o Mapbox como provedor: faz "rua + número" cair na casa certa. Com o Google Maps configurado acima, deixe em branco — a mesma chave já faz isso. Crie em console.cloud.google.com uma chave com a <b>Geocoding API</b> ativada (exige faturamento ativo no Google Cloud). Usada só pelo backend; <b>nunca</b> vai para o navegador.')}
-      <div class="field">
-        <label>Provedor de mapas</label>
-        <select class="input" id="mp-provider">
-          <option value="auto" ${m.provider === 'auto' ? 'selected' : ''}>Automático — Google Maps se houver chave; senão Mapbox; senão OpenStreetMap</option>
-          <option value="google" ${m.provider === 'google' ? 'selected' : ''}>Google Maps (Mapbox e OpenStreetMap de reserva)</option>
-          <option value="mapbox" ${m.provider === 'mapbox' ? 'selected' : ''}>Mapbox (não usa o Google)</option>
-          <option value="osm" ${m.provider === 'osm' ? 'selected' : ''}>Forçar OpenStreetMap (sem custo)</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Estilo do mapa (Mapbox)</label>
-        <select class="input" id="mp-style">
-          ${Object.entries(m.styles).map(([url, nome]) =>
-    `<option value="${escapeHtml(url)}" ${m.style === url ? 'selected' : ''}>${escapeHtml(nome)}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field"><label>Validade do cache de rotas (horas)</label>
-        <input class="input" id="ch-route" type="number" min="0" max="8760" value="${m.cache_hours.route}">
-        <p class="muted small" style="margin-top:4px">A mesma rota não é pedida duas vezes ao provedor
-          dentro desse prazo (no Google, no máximo 30 dias). Use 0 para desligar.</p></div>
-      <button class="btn btn-primary" id="mp-save">Salvar configuração de mapas</button>
-    </div>
-
-    <div class="card">
-      <h3>Passo 3 · Testar em ${escapeHtml(m.city_name)}</h3>
-      <p class="muted small mb">Confere as chaves e faz uma chamada real de rota, de busca e de
-        endereço por GPS em cada provedor configurado, usando o centro da cidade como referência.
-        Faça antes de divulgar o app.</p>
-      <button class="btn btn-navy btn-sm" id="mp-test">Testar agora</button>
-      <div id="mp-result" class="mt"></div>
-    </div>
 
     <div class="card">
       <h3>Economia por cache de rotas</h3>
@@ -1134,7 +1141,6 @@ async function secMaps() {
     secMaps();
   }, { okMsg: 'Configuração de mapas salva.' }).catch(() => { });
 
-  $('#mp-save-google').onclick = () => $('#mp-save').click();
 
   // -------- estabelecimentos manuais --------
   let plCoord = null;

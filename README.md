@@ -91,6 +91,9 @@ passageiro, e a Central de Segurança/SOS.
 
 ## Mapas com Google Maps
 
+**Passo a passo para ligar (criar as chaves e colar no painel):
+[docs/GOOGLE-MAPS.md](docs/GOOGLE-MAPS.md).**
+
 Com uma chave do Google salva em central → 🗺️ Mapas (ou em
 `GOOGLE_MAPS_BROWSER_KEY`) e o provedor em "Automático" ou "Google Maps":
 
