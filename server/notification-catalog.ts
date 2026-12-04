@@ -9,7 +9,7 @@
  */
 
 export type Category =
-  | 'corrida' | 'pagamento' | 'financeiro' | 'conta' | 'cadastro' | 'suporte' | 'novidades'
+  | 'corrida' | 'pagamento' | 'financeiro' | 'conta' | 'cadastro' | 'suporte' | 'avisos' | 'novidades'
   | 'admin_cadastros' | 'admin_ocorrencias' | 'admin_pagamentos' | 'admin_suporte' | 'admin_seguranca' | 'admin_sistema';
 export type Priority = 'alta' | 'normal' | 'baixa';
 
@@ -74,6 +74,9 @@ export const KINDS: Record<string, KindInfo> = {
   profile_updated: K('conta', 'baixa', { bodySafe: true }),
   account_reactivated: K('conta', 'alta', { bodySafe: true }),
 
+  // ---------- avisos da central (operacionais: chegam a todos, não dá para desligar) ----------
+  service_notice: K('avisos', 'normal', { bodySafe: true }),
+
   // ---------- novidades (opcional, desligado até a pessoa ativar) ----------
   announcement: K('novidades', 'baixa', { bodySafe: true }),
 
@@ -124,6 +127,7 @@ export const CATEGORIES: Record<Category, CategoryInfo> = {
   cadastro: { label: 'Cadastro e documentos', description: 'Análise do cadastro e validade da CNH.', roles: ['driver'], lockInApp: true },
   suporte: { label: 'Suporte e ocorrências', description: 'Respostas do suporte e análise de ocorrências.', roles: ['passenger', 'driver'] },
   conta: { label: 'Conta e segurança', description: 'Senha alterada, acesso de aparelho novo e avisos de segurança.', roles: ['passenger', 'driver', 'admin'], lockInApp: true, lockPush: true },
+  avisos: { label: 'Avisos da VAIRO', description: 'Avisos importantes da central: mudanças no serviço, manutenção e regras.', roles: ['passenger', 'driver'], lockInApp: true, lockPush: true },
   novidades: { label: 'Novidades e promoções', description: 'Comunicados da VAIRO. Desligado até você ativar.', roles: ['passenger', 'driver'], defaultOff: true },
   admin_cadastros: { label: 'Cadastros', description: 'Novos usuários, motoristas para analisar, pedidos de exclusão e de senha.', roles: ['admin'] },
   admin_ocorrencias: { label: 'Ocorrências', description: 'Ocorrências, contestações, avaliações baixas e cancelamentos.', roles: ['admin'] },

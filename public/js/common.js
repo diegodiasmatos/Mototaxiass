@@ -1414,7 +1414,7 @@ function fileToDataUrl(file, maxDim = 1600, quality = 0.82) {
 /* ---------- central de notificações ---------- */
 const NOTIF_CATS = {
   corrida: ['🏍️', 'Corridas'], pagamento: ['💳', 'Pagamentos'], financeiro: ['💸', 'Ganhos'],
-  cadastro: ['🪪', 'Cadastro'], suporte: ['🛟', 'Suporte'], conta: ['🔐', 'Conta'], novidades: ['📣', 'Novidades'],
+  cadastro: ['🪪', 'Cadastro'], suporte: ['🛟', 'Suporte'], conta: ['🔐', 'Conta'], avisos: ['📢', 'Avisos'], novidades: ['📣', 'Novidades'],
   admin_cadastros: ['🪪', 'Cadastros'], admin_ocorrencias: ['⚠️', 'Ocorrências'], admin_pagamentos: ['💳', 'Pagamentos'],
   admin_suporte: ['🛟', 'Suporte'], admin_seguranca: ['🚨', 'Segurança'], admin_sistema: ['🖥️', 'Sistema'],
 };

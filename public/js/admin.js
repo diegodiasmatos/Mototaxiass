@@ -73,7 +73,7 @@ const SECTIONS = {
   dashboard: secDashboard, drivers: secDrivers, passengers: secPassengers,
   rides: secRides, finance: secFinance, issues: secIssues,
   payments: secPayments, maps: secMaps, settings: secSettings,
-  audit: secAudit, support: secSupport, privacy: secPrivacy,
+  audit: secAudit, support: secSupport, privacy: secPrivacy, announcements: secAnnouncements,
 };
 
 function go(sec) {
@@ -1619,28 +1619,71 @@ async function secSettings() {
        Mototaxista recebe: <b style="color:var(--green)">${fmt.money(r.driver_cents)}</b>`;
   });
 
-  // comunicados: só chegam a quem ativou "Novidades e promoções" (consentimento)
-  const ann = document.createElement('div');
-  ann.className = 'card';
-  ann.innerHTML = `<h3>📣 Comunicado aos usuários</h3>
-    <p class="muted small mb">Vai para a categoria "Novidades e promoções", que cada pessoa precisa ATIVAR nas
-      preferências (LGPD). Quem não ativou não recebe. Até 3 por dia; fica na auditoria.</p>
-    <div class="field"><label for="ann-aud">Público</label>
-      <select class="input" id="ann-aud"><option value="all">Passageiros e mototaxistas</option>
-      <option value="passenger">Só passageiros</option><option value="driver">Só mototaxistas</option></select></div>
-    <div class="field"><label for="ann-title">Título</label><input class="input" id="ann-title" maxlength="80"></div>
-    <div class="field"><label for="ann-body">Mensagem</label><textarea class="input" id="ann-body" maxlength="300" rows="3"></textarea></div>
-    <button class="btn btn-primary" type="button" id="ann-send">Enviar comunicado</button>`;
-  main().appendChild(ann);
+}
+
+/* ============ avisos para motoristas e passageiros ============ */
+async function secAnnouncements() {
+  const { items } = await api('/api/admin/announcements');
+  main().innerHTML = `
+    <h2 class="mb">📣 Avisos</h2>
+    <div class="card">
+      <h3>Enviar mensagem</h3>
+      <div class="field"><label for="ann-type">Tipo</label>
+        <select class="input" id="ann-type">
+          <option value="aviso">Aviso da VAIRO — chega a todos, mesmo com o app fechado (até 5 por dia)</option>
+          <option value="novidade">Novidade ou promoção — só para quem aceitou receber (até 3 por dia)</option>
+        </select>
+        <p class="muted small" id="ann-type-help" style="margin-top:4px"></p></div>
+      <div class="field"><label for="ann-aud">Para quem</label>
+        <select class="input" id="ann-aud">
+          <option value="driver">Mototaxistas</option>
+          <option value="passenger">Passageiros</option>
+          <option value="all">Mototaxistas e passageiros</option>
+        </select></div>
+      <div class="field"><label for="ann-title">Título</label>
+        <input class="input" id="ann-title" maxlength="80" placeholder="ex.: Manutenção no app hoje às 23h"></div>
+      <div class="field"><label for="ann-body">Mensagem <span class="muted small" id="ann-count">0/300</span></label>
+        <textarea class="input" id="ann-body" maxlength="300" rows="4"
+          placeholder="ex.: O app ficará fora do ar das 23h às 23h30 para melhorias."></textarea></div>
+      <button class="btn btn-primary" type="button" id="ann-send">Enviar</button>
+      <p class="muted small mt">Chega como notificação no celular para quem permitiu as notificações da VAIRO
+        (com o app fechado ou o mototaxista offline) e fica guardado na central de notificações do app.</p>
+    </div>
+    <div class="card">
+      <h3>Enviados</h3>
+      ${items.length ? items.map(a => `
+        <div class="list-item">
+          <span style="font-size:1.1rem">${a.type === 'aviso' ? '📢' : '📣'}</span>
+          <div class="li-main">
+            <div class="li-title">${escapeHtml(a.title || '')}</div>
+            ${a.body ? `<div class="li-sub">${escapeHtml(a.body)}</div>` : ''}
+            <div class="li-sub">${a.type === 'aviso' ? 'Aviso' : 'Novidade'} · ${escapeHtml(a.audience || '—')}
+              · ${new Date(a.at).toLocaleString('pt-BR')}${a.admin ? ' · ' + escapeHtml(a.admin) : ''}
+              ${a.total != null ? ` · entregue a ${a.sent} de ${a.total}` : ''}
+              ${a.phones != null ? ` · ${a.phones} com notificação no celular` : ''}</div>
+          </div>
+        </div>`).join('') : '<p class="muted small">Nenhum aviso enviado ainda.</p>'}
+    </div>`;
+
+  const help = () => {
+    $('#ann-type-help').textContent = $('#ann-type').value === 'aviso'
+      ? 'Para avisos importantes do serviço (manutenção, mudança de regra, área nova). Ninguém consegue desligar.'
+      : 'Para promoções e novidades. Pela LGPD, só recebe quem ativou "Novidades e promoções" nas preferências.';
+  };
+  $('#ann-type').onchange = help; help();
+  $('#ann-body').oninput = () => { $('#ann-count').textContent = `${$('#ann-body').value.length}/300`; };
+
+  const AUD = { driver: 'todos os mototaxistas', passenger: 'todos os passageiros', all: 'todos os mototaxistas e passageiros' };
   $('#ann-send').onclick = async () => {
+    const type = $('#ann-type').value, audience = $('#ann-aud').value;
     const title = $('#ann-title').value.trim(), body = $('#ann-body').value.trim();
-    if (!title || !body) { toast('Preencha título e mensagem.', 'err'); return; }
-    if (!await confirmModal('Enviar comunicado?', `"${title}" para quem ativou as novidades. Não dá para desfazer.`, 'Enviar')) return;
+    if (!title || !body) { toast('Preencha o título e a mensagem.', 'err'); return; }
+    const quem = type === 'aviso' ? AUD[audience] : `quem ativou as novidades entre ${AUD[audience]}`;
+    if (!await confirmModal('Enviar agora?', `"${title}" vai para ${quem}. Não dá para desfazer.`, 'Enviar')) return;
     await withLoading($('#ann-send'), async () => {
-      const r = await api('/api/admin/announcements', { method: 'POST',
-        body: { title, body, audience: $('#ann-aud').value } });
-      toast(`Comunicado entregue a ${r.sent} de ${r.audience_total} pessoa(s) (só quem ativou as novidades).`, 'ok');
-      $('#ann-title').value = ''; $('#ann-body').value = '';
+      const r = await api('/api/admin/announcements', { method: 'POST', body: { type, title, body, audience } });
+      toast(`Enviado: ${r.sent} de ${r.audience_total} pessoa(s) receberam no app; ${r.phones} com notificação no celular.`, 'ok');
+      secAnnouncements();
     }).catch(() => { });
   };
 }
