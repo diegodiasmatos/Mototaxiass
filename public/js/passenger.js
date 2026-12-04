@@ -746,14 +746,13 @@ function setupAutocomplete(input, list, onPick, onEdit) {
     bindPick(results, sess);
   };
 
-  /** Sugestões antes de digitar: favoritos, pontos de referência e bairros reais da base. */
-  let suggestions = null;
+  /**
+   * Antes de digitar: só os atalhos da própria pessoa (favoritos e destinos
+   * recentes). Lugares da cidade (referências, bairros, lojas) aparecem só
+   * enquanto ela digita, de acordo com o que escreveu.
+   */
   const showSuggestions = async () => {
     if (input.value.trim().length >= 2) return;
-    try {
-      if (!suggestions) suggestions = await api('/api/geo/suggestions');
-    } catch { return; }
-    if (input.value.trim().length >= 2 || document.activeElement !== input) return;
     const favs = (S.favorites || []).map(f => ({ text: f.text, lat: f.lat, lng: f.lng, in_coverage: true, kind: 'fav', label: f.label }));
     const items = [], groups = {};
     const add = (title, arr) => { if (!arr.length) return; groups[items.length] = title; items.push(...arr); };
@@ -763,9 +762,8 @@ function setupAutocomplete(input, list, onPick, onEdit) {
       add('🕘 Destinos recentes', S.recent.filter(r => !favs.some(f => f.text === r.text))
         .map(r => ({ ...r, in_coverage: true, kind: 'recente' })));
     }
-    add('📍 Pontos de referência', suggestions.referencias || []);
-    add('🏘️ Bairros', suggestions.bairros || []);
-    if (!items.length) return;
+    if (input.value.trim().length >= 2 || document.activeElement !== input) return;
+    if (!items.length) { list.hidden = true; return; }
     lastQuery = '';
     render(items, null, groups);
   };
