@@ -2223,10 +2223,15 @@ test('Google: a busca acha lojas pelo nome, junto com a base local, só na área
   });
   db.prepare(`INSERT INTO local_addresses (kind, name, norm, lat, lng, updated_at)
     VALUES ('rua', 'Rua da Farmácia', 'rua da farmacia', -24.4160, -53.5220, ?)`).run(Date.now());
+  // estabelecimento cadastrado à mão: só aparece quando o Google não responde
+  db.prepare(`INSERT INTO local_addresses (kind, name, norm, tags, lat, lng, updated_at, source)
+    VALUES ('local', 'Farmácia Cadastrada à Mão', 'farmacia cadastrada a mao', 'farmacia', -24.4158, -53.5218, ?, 'manual')`).run(Date.now());
   try {
     await withFakeGoogle({ google: fakeGoogleOk }, async calls => {
       const r = await pax.req('GET', '/api/geo/search?q=farmacia&session=sessao-de-teste-0001');
       assert.equal(r.status, 200);
+      assert.ok(!r.data.results.some((x: any) => /Cadastrada à Mão/.test(x.text)),
+        'com o Google respondendo, o local da base não aparece');
       const [rua, loja, ...resto] = r.data.results;
       // a rua da base continua em primeiro, já com coordenada
       assert.equal(rua.source, 'local');
@@ -2295,11 +2300,13 @@ test('Google: a busca acha lojas pelo nome, junto com a base local, só na área
       assert.equal(r.status, 200);
       assert.equal(r.data.results[0].source, 'local');
       assert.equal(r.data.results.some((x: any) => x.source === 'google'), false);
+      assert.ok(r.data.results.some((x: any) => /Cadastrada à Mão/.test(x.text)),
+        'Google fora do ar: o local da base volta a aparecer');
       const p = await pax.req('GET', '/api/geo/place?place_id=ChIJ-farmacia-sao-joao-001');
       assert.equal(p.status, 502);
     });
   } finally {
-    db.prepare(`DELETE FROM local_addresses WHERE norm = 'rua da farmacia'`).run();
+    db.prepare(`DELETE FROM local_addresses WHERE norm IN ('rua da farmacia', 'farmacia cadastrada a mao')`).run();
     await resetGoogle();
   }
 });
