@@ -1,0 +1,4 @@
+# VAIRO Empresas (módulo em teste): as páginas só podem ser servidas pelo
+# servidor da VAIRO, que confere o acesso. A Vercel serve arquivos estáticos
+# sem essa conferência, então eles ficam fora dela.
+public/emp

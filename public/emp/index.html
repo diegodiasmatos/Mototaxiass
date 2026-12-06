@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101014">
+  <meta name="robots" content="noindex, nofollow">
+  <title>VAIRO Empresas — Enviar</title>
+  <link rel="icon" href="/img/icon.svg?v=2" type="image/svg+xml">
+  <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/emp/emp.css">
+</head>
+<body data-area="central">
+<header class="topbar">
+  <a class="brand" id="brand" href="/"></a>
+  <nav class="areanav emp-nav" aria-label="VAIRO Empresas"></nav>
+  <div class="spacer"></div>
+</header>
+
+<main class="app">
+  <section class="screen">
+    <p><span class="emp-beta">🔒 VAIRO Empresas · em teste — visível só para a central e contas de teste</span></p>
+
+    <div class="card" id="new-card">
+      <h2>Nova entrega</h2>
+      <p class="muted small mb">Um motociclista da VAIRO retira a encomenda e entrega no destino. A retirada e a entrega
+        só são confirmadas com os dois códigos de segurança.</p>
+
+      <div class="emp-section-title">Quem envia</div>
+      <div class="emp-row">
+        <div class="field"><label>Nome ou razão social</label><input class="input" id="s-name" maxlength="120"></div>
+        <div class="field"><label>CPF ou CNPJ</label><input class="input" id="s-doc" inputmode="numeric" maxlength="18"></div>
+      </div>
+      <div class="field"><label>Telefone</label><input class="input" id="s-phone" inputmode="tel" maxlength="25"></div>
+      <div id="pickup-addr"></div>
+      <div class="emp-row">
+        <div class="field"><label>Complemento</label><input class="input" id="p-comp" maxlength="120" placeholder="ex.: Loja 2"></div>
+        <div class="field"><label>Referência</label><input class="input" id="p-ref" maxlength="200" placeholder="ex.: ao lado do banco"></div>
+      </div>
+
+      <div class="emp-section-title">Quem recebe</div>
+      <div class="emp-row">
+        <div class="field"><label>Nome completo</label><input class="input" id="r-name" maxlength="120"></div>
+        <div class="field"><label>Telefone</label><input class="input" id="r-phone" inputmode="tel" maxlength="25"></div>
+      </div>
+      <div id="dropoff-addr"></div>
+      <div class="emp-row">
+        <div class="field"><label>Complemento</label><input class="input" id="d-comp" maxlength="120"></div>
+        <div class="field"><label>Referência</label><input class="input" id="d-ref" maxlength="200"></div>
+      </div>
+
+      <div class="emp-section-title">A encomenda</div>
+      <div class="field"><label>Categoria</label><div class="emp-options" id="cat-opts"></div></div>
+      <div class="field"><label>Descrição do conteúdo</label><input class="input" id="i-desc" maxlength="300" placeholder="ex.: 2 caixas de medicamento"></div>
+      <div class="emp-row3">
+        <div class="field"><label>Peso aprox. (kg)</label><input class="input" id="i-kg" inputmode="decimal" placeholder="0,8"></div>
+        <div class="field"><label>Valor declarado (R$)</label><input class="input" id="i-val" inputmode="decimal" placeholder="89,90"></div>
+        <div class="field"><label>Precisa de geladeira?</label>
+          <select class="input" id="i-cold"><option value="0">Não</option><option value="1">Sim</option></select></div>
+      </div>
+      <div class="field"><label>Medidas aproximadas (cm)</label>
+        <div class="emp-row3">
+          <input class="input" id="i-l" inputmode="numeric" placeholder="Compr.">
+          <input class="input" id="i-w" inputmode="numeric" placeholder="Largura">
+          <input class="input" id="i-h" inputmode="numeric" placeholder="Altura">
+        </div>
+        <p class="muted small" id="limits" style="margin-top:4px"></p></div>
+      <div class="field"><label>Cuidado no transporte</label><div class="emp-options" id="care-opts"></div></div>
+      <div class="field" id="care-notes-wrap" hidden><label>Qual cuidado?</label><input class="input" id="i-care-notes" maxlength="300"></div>
+      <div class="field"><label>Observações (opcional)</label><textarea class="input" id="i-notes" maxlength="500" rows="2"></textarea></div>
+      <div class="field"><label>Foto da encomenda embalada (opcional)</label>
+        <input class="input" id="i-photo" type="file" accept="image/*" capture="environment"></div>
+
+      <div class="card" style="background:var(--card-2)">
+        <b class="small">Embalagem obrigatória</b>
+        <p class="muted small">Caixa fechada e lacrada, ou sacola resistente fechada e amarrada/lacrada, que não abra sem romper.
+          Embalagem aberta ou violada não é retirada. O motociclista não abre a encomenda.</p>
+        <b class="small">Itens proibidos ou restritos</b>
+        <ul class="muted small" id="prohibited" style="padding-left:18px;margin:4px 0"></ul>
+        <label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px">
+          <input type="checkbox" id="i-policy"> Declaro que a encomenda está embalada como acima e não contém itens proibidos ou restritos.</label>
+      </div>
+
+      <button class="btn btn-navy mt" type="button" id="btn-quote">Calcular valor</button>
+      <p class="mt" id="quote-out"></p>
+      <button class="btn btn-primary mt" type="button" id="btn-create">Pedir entrega</button>
+    </div>
+
+    <div class="card">
+      <h2>Minhas entregas</h2>
+      <div id="my-list"><p class="muted small">Carregando…</p></div>
+    </div>
+  </section>
+</main>
+
+<script src="/js/icons.js"></script>
+<script src="/js/common.js"></script>
+<script src="/emp/emp.js"></script>
+<script src="/emp/index.js"></script>
+</body>
+</html>

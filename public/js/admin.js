@@ -46,6 +46,7 @@ function enter() {
   };
 
   $$('.sidebar button').forEach(b => b.onclick = () => {
+    if (b.dataset.href) { location.href = b.dataset.href; return; }   // página à parte (VAIRO Empresas)
     $$('.sidebar button').forEach(x => x.classList.remove('active'));
     b.classList.add('active');
     b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });

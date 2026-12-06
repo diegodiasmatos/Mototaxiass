@@ -1,0 +1,77 @@
+/* VAIRO Empresas (módulo em teste) — estilos próprios, sobre o tema da VAIRO */
+.emp-beta {
+  display: inline-flex; align-items: center; gap: 6px; font-size: .68rem; font-weight: 800;
+  letter-spacing: .04em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px;
+  background: var(--amber-soft); color: var(--amber); border: 1px solid rgba(255, 182, 46, .35);
+}
+.topbar .emp-nav {
+  display: flex; flex-wrap: nowrap; gap: 3px; padding: 3px; border-radius: 13px;
+  overflow-x: auto; scrollbar-width: none; max-width: calc(100vw - 150px); min-width: 0;
+}
+.topbar .emp-nav::-webkit-scrollbar { display: none; }
+.topbar .emp-nav a { height: 30px; padding: 0 9px; font-size: .74rem; flex: none; }
+
+/* central do módulo: tela larga, sem a moldura de celular */
+@media (min-width: 900px) {
+  body.emp-wide .app { max-width: 1100px; border: 0; background: transparent; box-shadow: none; border-radius: 0; padding: 22px 18px; }
+}
+
+.emp-section-title { font-size: .72rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+.emp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.emp-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+@media (max-width: 520px) { .emp-row { grid-template-columns: 1fr; } }
+
+/* busca de endereço */
+.emp-addr-results { display: grid; gap: 4px; margin-top: 6px; }
+.emp-addr-results button {
+  text-align: left; padding: 9px 11px; border-radius: 11px; border: 1px solid var(--line);
+  background: var(--card-2); color: var(--text); font-size: .82rem;
+}
+.emp-addr-picked { margin-top: 6px; font-size: .8rem; color: var(--green); font-weight: 700; }
+
+/* opções em grade (categoria, cuidado) */
+.emp-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.emp-options label {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 11px;
+  border: 1px solid var(--line); background: var(--card-2); font-size: .8rem; font-weight: 600; cursor: pointer;
+}
+.emp-options input { accent-color: var(--brand); }
+.emp-options label:has(input:checked) { border-color: var(--brand); }
+
+/* códigos mostrados uma vez */
+.emp-codes { display: grid; gap: 10px; margin: 12px 0; }
+.emp-code {
+  border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--card-2); text-align: center;
+}
+.emp-code .lbl { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.emp-code .num { font-size: 2rem; font-weight: 900; letter-spacing: .3em; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.emp-code .who { font-size: .76rem; color: var(--text-2); }
+.emp-code.pickup .num { color: var(--brand); }
+.emp-code.delivery .num { color: var(--green); }
+
+/* alerta de produto frágil */
+.emp-fragile {
+  border: 2px solid var(--red); background: var(--red-soft); color: var(--text); border-radius: 14px; padding: 12px;
+}
+.emp-fragile b { color: var(--red); display: block; margin-bottom: 4px; letter-spacing: .03em; }
+
+/* linha do tempo */
+.emp-timeline { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.emp-timeline li { display: flex; gap: 10px; font-size: .8rem; align-items: baseline; }
+.emp-timeline li time { color: var(--muted); font-size: .72rem; min-width: 92px; }
+.emp-timeline li.warn { color: var(--amber); }
+
+/* passos do motociclista */
+.emp-step { border-left: 3px solid var(--brand); padding-left: 12px; margin: 10px 0; }
+.emp-check { display: grid; gap: 6px; }
+.emp-check .q { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 9px 11px; border-radius: 11px; border: 1px solid var(--line); background: var(--card-2); font-size: .82rem; }
+.emp-check .q .yn { display: flex; gap: 6px; flex: none; }
+.emp-check .q .yn label { display: flex; gap: 4px; align-items: center; font-weight: 700; font-size: .78rem; }
+.emp-code-input { font-size: 1.6rem; letter-spacing: .4em; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.emp-thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.emp-thumbs img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+
+.emp-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: .82rem; }
+.emp-kv dt { color: var(--muted); }
+.emp-kv dd { margin: 0; font-weight: 600; }
