@@ -556,7 +556,9 @@ function mapboxFailed(message) {
  * fora da restrição): passa para o Mapbox, se houver token, ou para o
  * OpenStreetMap, e manda as telas refazerem os mapas.
  */
+let _googleRefused = false;
 async function googleFailed(message) {
+  _googleRefused = true;
   if (_mapsProvider !== 'google') return;
   _mapsProvider = 'osm';
   const next = await startMapbox(_mapsConfig, true) ? 'mapbox' : 'osm';
@@ -616,12 +618,19 @@ function loadGoogleMaps(key) {
   if (_googleReady) return _googleReady;
   _googleReady = new Promise((resolve, reject) => {
     if (window.google?.maps?.Map) { resolve(window.google.maps); return; }
+    let late = false;
     window.__vairoGoogleMaps = async () => {
       try {
         const gm = window.google.maps;
         // com carregamento assíncrono, as classes chegam por biblioteca
         if (gm.importLibrary) await Promise.all([gm.importLibrary('core'), gm.importLibrary('maps')]);
         resolve(gm);
+        // chegou depois do prazo (internet lenta): o app já abriu no mapa
+        // reserva — passa para o Google agora, sem a pessoa fazer nada
+        if (late && _mapsProvider !== 'google' && !_googleRefused) {
+          _mapsProvider = 'google';
+          document.dispatchEvent(new CustomEvent('maps-provider-changed', { detail: 'google' }));
+        }
       } catch { reject(new Error('Google Maps carregou sem a biblioteca esperada.')); }
     };
     const s = document.createElement('script');
@@ -629,8 +638,9 @@ function loadGoogleMaps(key) {
       + '&v=weekly&language=pt-BR&region=BR&loading=async&callback=__vairoGoogleMaps';
     s.async = true;
     s.onerror = () => reject(new Error('Falha ao carregar o Google Maps.'));
-    // rede lenta não pode travar a abertura do aplicativo
-    setTimeout(() => reject(new Error('Google Maps demorou demais para responder.')), 9000);
+    // rede lenta não pode travar a abertura do aplicativo: depois de 15 s
+    // abre no reserva, mas o Google continua carregando e assume quando chegar
+    setTimeout(() => { late = true; reject(new Error('Google Maps demorou demais para responder.')); }, 15000);
     document.head.appendChild(s);
   });
   return _googleReady;
@@ -694,7 +704,8 @@ async function _initMapsImpl(config) {
       _mapsProvider = 'google';
       return _mapsProvider;
     } catch {
-      toast('Google Maps indisponível — usando o mapa de reserva.', 'err');
+      // sem aviso de erro: com internet lenta o Google ainda pode chegar e assumir
+      console.warn('Google Maps ainda carregando — mapa reserva por enquanto.');
     }
   }
   await startMapbox(_mapsConfig);
