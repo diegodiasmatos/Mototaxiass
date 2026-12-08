@@ -72,6 +72,15 @@ export interface NotifyOptions {
   eventKey?: string;
 }
 
+/**
+ * Quem mais quer saber de cada notificação gravada (ex.: o WhatsApp, que
+ * repassa ao passageiro que pediu a corrida por lá). Erro de um ouvinte
+ * nunca atrapalha a notificação.
+ */
+type NotifyListener = (userId: string, kind: string, title: string, opts: NotifyOptions) => void;
+const _listeners: NotifyListener[] = [];
+export function onNotify(fn: NotifyListener): void { _listeners.push(fn); }
+
 /** Tela do app que a notificação abre, por categoria e perfil. */
 function linkFor(role: string, category: Category, rideId?: string): string {
   if (role === 'admin') {
@@ -145,6 +154,10 @@ export function notify(userId: string, kind: string, title: string,
       return (db.prepare('SELECT id FROM notifications WHERE user_id = ? AND event_key = ?').get(userId, opts.eventKey) as any)?.id || '';
     }
     throw e;
+  }
+
+  for (const fn of _listeners) {
+    try { fn(userId, k, title, opts); } catch (e: any) { console.error('[notificação → ouvinte]', e?.message || e); }
   }
 
   const payload = {

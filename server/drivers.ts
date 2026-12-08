@@ -125,6 +125,48 @@ function notifyRideUpdate(r: any): void {
   if (r.driver_id) sseSend(r.driver_id, 'ride_update', { id: r.id });
 }
 
+/**
+ * Aceite atômico de uma corrida (botão do app ou [Aceitar] no WhatsApp):
+ * só um mototaxista consegue — UPDATE condicional no servidor. Pelo
+ * WhatsApp o parceiro pode estar com o app fechado; tocar em "Aceitar" já
+ * diz que está trabalhando, então ele fica online.
+ */
+export async function acceptRide(user: { id: string; name: string }, rideId: string,
+  opts: { viaWhatsapp?: boolean } = {}): Promise<any> {
+  const d = requireApprovedDriver(user.id);
+  if (opts.viaWhatsapp && !d.online) {
+    db.prepare('UPDATE drivers SET online = 1, last_seen_at = ? WHERE user_id = ?').run(now(), user.id);
+  } else if (!d.online) {
+    throw new ApiError(409, 'Fique online para aceitar corridas.');
+  }
+  assertNoExcessiveDebt(user.id);
+  if (activeRideOf(user.id)) throw new ApiError(409, 'Você já está em uma corrida.');
+
+  const result = db.prepare(`UPDATE rides SET status = 'accepted', driver_id = ?, accepted_at = ?
+    WHERE id = ? AND status = 'requested' AND driver_id IS NULL`)
+    .run(user.id, now(), rideId);
+  if (result.changes !== 1) {
+    throw new ApiError(409, 'Esta corrida já foi aceita por outro mototaxista.');
+  }
+  const r = getRide(rideId);
+  ensureBoardingCode(r);           // o passageiro já vê o código enquanto espera
+  rideEvent(r.id, 'accepted', user.id, opts.viaWhatsapp ? 'aceita pelo WhatsApp' : undefined, 'requested', 'accepted');
+  notify(r.passenger_id, 'ride_accepted', '🏍️ Mototaxista a caminho!',
+    { body: `${user.name.split(' ')[0]} aceitou sua corrida.`, rideId: r.id, url: '/' });
+
+  // No modo split a cobrança nasce agora, já na conta deste parceiro.
+  if (chargeAfterAccept()) {
+    try { await chargeAcceptedRide(r); }
+    catch (e: any) {
+      notifyAdmins('payment_failed', 'Falha ao abrir a cobrança após o aceite',
+        { body: `Corrida ${r.id}: ${e?.message || e}`, rideId: r.id });
+    }
+  }
+  const fresh = getRide(r.id);
+  notifyRideUpdate(fresh);
+  return fresh;
+}
+
 // ---------------- rotas ----------------
 
 export const driverRoutes: Route[] = [
@@ -341,33 +383,8 @@ export const driverRoutes: Route[] = [
 
   // ACEITE ATÔMICO: só um mototaxista consegue — UPDATE condicional no servidor.
   route('POST /api/driver/rides/:id/accept', 'driver', async ({ res, user, params }) => {
-    const d = requireApprovedDriver(user!.id);
-    if (!d.online) throw new ApiError(409, 'Fique online para aceitar corridas.');
-    assertNoExcessiveDebt(user!.id);
-    if (activeRideOf(user!.id)) throw new ApiError(409, 'Você já está em uma corrida.');
-
-    const result = db.prepare(`UPDATE rides SET status = 'accepted', driver_id = ?, accepted_at = ?
-      WHERE id = ? AND status = 'requested' AND driver_id IS NULL`)
-      .run(user!.id, now(), params.id);
-    if (result.changes !== 1) {
-      throw new ApiError(409, 'Esta corrida já foi aceita por outro mototaxista.');
-    }
-    const r = getRide(params.id);
-    ensureBoardingCode(r);           // o passageiro já vê o código enquanto espera
-    rideEvent(r.id, 'accepted', user!.id, undefined, 'requested', 'accepted');
-    notify(r.passenger_id, 'ride_accepted', '🏍️ Mototaxista a caminho!',
-      { body: `${user!.name.split(' ')[0]} aceitou sua corrida.`, rideId: r.id, url: '/' });
-
-    // No modo split a cobrança nasce agora, já na conta deste parceiro.
-    if (chargeAfterAccept()) {
-      try { await chargeAcceptedRide(r); }
-      catch (e: any) {
-        notifyAdmins('payment_failed', 'Falha ao abrir a cobrança após o aceite',
-          { body: `Corrida ${r.id}: ${e?.message || e}`, rideId: r.id });
-      }
-    }
-    notifyRideUpdate(getRide(r.id));
-    json(res, 200, { ride: rideViewForDriver(getRide(r.id)) });
+    await acceptRide(user!, params.id);
+    json(res, 200, { ride: rideViewForDriver(getRide(params.id)) });
   }),
 
   route('POST /api/driver/rides/:id/arrived', 'driver', ({ res, user, params }) => {
