@@ -1821,6 +1821,7 @@ async function secWhatsapp() {
         no app (os mototaxistas online recebem). Para testar o aceite pelo WhatsApp, use aqui o celular de um mototaxista do cadastro.</p>
       <div class="field"><label for="wa-sim-phone">Número de teste (com DDD)</label>
         <input class="input" id="wa-sim-phone" inputmode="tel" placeholder="44999990000" value="${escapeHtml(WA.simPhone)}"></div>
+      <div id="wa-sim-paused"></div>
       <div class="chat-box" id="wa-sim-log" style="max-height:420px;min-height:80px;background:var(--card-2);border-radius:10px;padding:8px"></div>
       <div style="display:flex;gap:6px;margin-top:6px">
         <input class="input" id="wa-sim-text" placeholder="Escreva como o cliente (ex.: oi)" maxlength="1000">
@@ -1915,6 +1916,17 @@ async function secWhatsapp() {
     const r = await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(key)}`);
     box.innerHTML = r.messages.map((m, i) => waMsgHtml(m, i >= r.messages.length - 6)).join('') || '<p class="muted small">Mande <b>oi</b> para começar.</p>';
     box.scrollTop = box.scrollHeight;
+    const paused = $('#wa-sim-paused');
+    if (paused) {
+      paused.innerHTML = r.session?.human ? `<div class="testbar" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px">
+        <span>⏸️ Robô pausado nesta conversa: a central está atendendo (alguém respondeu pela central ou o cliente pediu atendente).</span>
+        <button class="btn btn-primary btn-sm" type="button" id="wa-sim-resume">Devolver ao robô</button></div>` : '';
+      const rb = $('#wa-sim-resume');
+      if (rb) rb.onclick = () => withLoading(rb, async () => {
+        await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(key)}/resolve`, { method: 'POST' });
+        renderSim();
+      }, { okMsg: 'O robô voltou a responder.' }).catch(() => { });
+    }
     $$('#wa-sim-log [data-wabtn]').forEach(b => b.onclick = () => simSend({ button_id: b.dataset.wabtn, button_title: b.dataset.watitle }));
     $$('#wa-sim-log [data-waloc]').forEach(b => b.onclick = sendLoc);
   };
@@ -1952,14 +1964,16 @@ async function secWhatsapp() {
       <div class="chat-box" style="max-height:380px;background:var(--card-2);border-radius:10px;padding:8px" id="wa-conv-log">
         ${r.messages.map(m => waMsgHtml(m, false)).join('')}</div>
       <div style="display:flex;gap:6px;margin-top:6px">
-        <input class="input" id="wa-reply" placeholder="Responder como central (o robô pausa nesta conversa)" maxlength="2000">
+        <input class="input" id="wa-reply" placeholder="Responder como atendente da VAIRO" maxlength="2000">
         <button class="btn btn-primary" id="wa-reply-send" type="button">Enviar</button>
       </div>
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
         ${human ? '<button class="btn btn-outline btn-sm" id="wa-resolve" type="button">Encerrar atendimento (robô volta)</button>' : ''}
         <button class="btn btn-outline btn-sm" id="wa-block" type="button">${blocked ? 'Desbloquear' : 'Bloquear número'}</button>
       </div>
-      <p class="muted small mt">A Meta só deixa responder em até 24 h depois da última mensagem do cliente.</p>`;
+      <p class="muted small mt">${human ? '⏸️ <b>Robô pausado</b>: só a central responde até você tocar em <b>Encerrar atendimento</b>.'
+        : 'Ao responder por aqui, o robô <b>pausa</b> nesta conversa até você tocar em Encerrar atendimento.'}
+        A Meta só deixa responder em até 24 h depois da última mensagem do cliente.</p>`;
     const log = $('#wa-conv-log'); log.scrollTop = log.scrollHeight;
     $('#wa-reply-send').onclick = () => withLoading($('#wa-reply-send'), async () => {
       const text = $('#wa-reply').value.trim();
