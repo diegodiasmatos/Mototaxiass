@@ -466,10 +466,25 @@ function askText(title, label, { value = '', multiline = false, type = 'text' } 
 }
 
 /* ============ passageiros ============ */
+/** Mensagem de pesquisa para quem se cadastrou e ainda não pediu corrida (o nome entra sozinho). */
+const WA_PASSENGER_TEXT = nome => `Oi, ${nome}! Aqui é da VAIRO, o mototáxi de Assis Chateaubriand 🏍️
+Vi que você se cadastrou no app, obrigado! 🙏
+Posso te perguntar uma coisa rápida? Você chegou a tentar pedir uma corrida? Se não, o que te impediu: não achou mototaxista, não entendeu alguma tela, ou outro motivo?
+Sua resposta me ajuda a melhorar o app pra você. 😊`;
+/** Link do WhatsApp com a mensagem pronta; só abre a conversa — quem envia é você. */
+function waLink(phone, text) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.length < 10) return null;
+  if (!d.startsWith('55')) d = '55' + d;
+  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+}
+const firstName = n => { const f = String(n || '').trim().split(/\s+/)[0] || ''; return f ? f[0].toUpperCase() + f.slice(1).toLowerCase() : 'tudo bem'; };
+
 async function secPassengers() {
   const { passengers } = await api('/api/admin/passengers');
   main().innerHTML = `
     <h2 class="mb">👥 Passageiros</h2>
+    <p class="muted small mb">💬 <b>WhatsApp</b> abre a conversa com a mensagem pronta e o nome do passageiro. Quem envia é você; mande uma por vez e respeite quem pedir para parar.</p>
     <div class="card">
       <table class="tbl"><thead><tr>
         <th>Nome</th><th>Contato</th><th>Corridas</th><th>Cancel.</th><th>Desde</th><th></th>
@@ -482,7 +497,9 @@ async function secPassengers() {
         <td data-l="Desde" class="small">${fmt.date(p.created_at)}</td>
         <td><button class="btn ${p.blocked ? 'btn-green' : 'btn-danger'} btn-sm" data-block="${p.id}" data-to="${p.blocked ? 0 : 1}">
           ${p.blocked ? 'Desbloquear' : 'Bloquear'}</button>
-          <button class="btn btn-outline btn-sm" data-reset="${p.id}">🔑 Nova senha</button></td>
+          <button class="btn btn-outline btn-sm" data-reset="${p.id}">🔑 Nova senha</button>
+          ${!p.blocked && !p.rides_count && waLink(p.phone, '.') ? `<a class="btn btn-green btn-sm" target="_blank" rel="noopener"
+            href="${waLink(p.phone, WA_PASSENGER_TEXT(firstName(p.name)))}" title="Abre o WhatsApp com a mensagem pronta">💬 WhatsApp</a>` : ''}</td>
       </tr>`).join('') || '<tr><td class="muted center">Nenhum passageiro.</td></tr>'}
       </tbody></table>
     </div>`;
