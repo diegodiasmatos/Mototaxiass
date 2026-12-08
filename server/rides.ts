@@ -555,6 +555,180 @@ export function startRideDeadlineSweeper(): NodeJS.Timeout {
 }
 
 // ---------------------------------------------------------------
+// Cotação e criação de corrida (usadas pelo app e pelo WhatsApp)
+// ---------------------------------------------------------------
+
+type Place = { lat: number; lng: number; text: string };
+
+/** Cotações (uma por categoria) com rota real e preço calculados no servidor. */
+export async function createQuotes(userId: string, origin: Place, dest: Place): Promise<{ quotes: any[]; rt: any }> {
+  assertInCoverage(origin, 'embarque');
+  assertInCoverage(dest, 'destino');
+  if (haversineM(origin.lat, origin.lng, dest.lat, dest.lng) < 80) {
+    throw new ApiError(422, 'Origem e destino são praticamente o mesmo ponto.');
+  }
+
+  // O preço SEMPRE usa a distância da rota calculada pelo serviço,
+  // nunca a linha reta (salvo quando nada responde — e aí fica marcado).
+  const rt = await computeRoute(origin, dest);
+  const ttl = getSettingNum('quote_ttl_min') * 60_000;
+  const t = now();                       // relógio do servidor (nunca o do aparelho)
+  const rule = nightRule();
+  const quotes = allFares().map(fare => {
+    // preço normal pela tarifa + adicional noturno, se for a faixa
+    const p = priceAt(computePriceCents(fare, rt.distance_m), t, rule);
+    const qid = id('qte');
+    db.prepare(`INSERT INTO ride_quotes
+      (id, user_id, category, origin_text, origin_lat, origin_lng, dest_text, dest_lat, dest_lng,
+       distance_m, duration_s, price_cents, base_cents, included_m, per_km_cents,
+       route_geojson, route_estimated, route_provider, route_mode, created_at, expires_at,
+       base_price_cents, night_pct, night_cents)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(qid, userId, fare.category, origin.text, origin.lat, origin.lng,
+        dest.text, dest.lat, dest.lng, rt.distance_m, rt.duration_s, p.price_cents,
+        fare.base_cents, fare.included_m, fare.per_km_cents,
+        JSON.stringify(rt.geometry), rt.estimated ? 1 : 0,
+        rt.provider, rt.mode, t, t + ttl,
+        p.base_price_cents, p.night_pct, p.night_cents);
+    return {
+      // o passageiro vê só o preço final; a decomposição fica na central
+      id: qid, category: fare.category, label: fare.label,
+      price_cents: p.price_cents,
+      distance_m: rt.distance_m, duration_s: rt.duration_s,
+      expires_at: t + ttl,
+    };
+  });
+  return { quotes, rt };
+}
+
+/**
+ * Cria a corrida a partir de uma cotação do próprio usuário e abre a cobrança.
+ * Pix/cartão: a corrida nasce em `pending_payment` e só vai para os
+ * mototaxistas quando o provedor confirmar. Dinheiro: despacha na hora.
+ * Tarifa que mudou desde a cotação: erro com code 'tarifa_mudou'.
+ */
+export async function createRideFromQuote(user: SessionUser, quoteId: string, methodIn: unknown,
+  card: { cardToken?: string; cardBrand?: string } = {}): Promise<{ rideId: string; notified: number }> {
+  const method = (['dinheiro', 'pix', 'cartao'].includes(methodIn as string)
+    ? methodIn : 'dinheiro') as Method;
+
+  const methodInfo = availableMethods().find(m => m.method === method);
+  if (!methodInfo?.enabled) {
+    throw new ApiError(400, `Forma de pagamento indisponível: ${methodInfo?.note || method}.`);
+  }
+
+  const active = db.prepare(`SELECT id FROM rides WHERE passenger_id = ?
+    AND status IN ('pending_payment','requested','accepted','in_progress','awaiting_confirmation')`)
+    .get(user.id) as any;
+  if (active) throw new ApiError(409, 'Você já tem uma corrida em andamento.');
+
+  const q = db.prepare('SELECT * FROM ride_quotes WHERE id = ?').get(quoteId) as any;
+  if (!q || q.user_id !== user.id) throw new ApiError(404, 'Cotação não encontrada.');
+  if (q.used) throw new ApiError(409, 'Esta cotação já foi utilizada.');
+  if (q.expires_at < now()) throw new ApiError(410, 'Cotação expirada. Calcule novamente.');
+
+  // Reconfere o preço no servidor a partir dos dados persistidos da cotação
+  // (valor normal pela tarifa + o percentual noturno gravado nela).
+  const normal = computePriceCents(
+    {
+      category: q.category, label: '', base_cents: q.base_cents,
+      included_m: q.included_m, per_km_cents: q.per_km_cents,
+    }, q.distance_m);
+  const expected = applySurcharge(normal, q.night_pct || 0);
+  if (expected.price_cents !== q.price_cents || expected.night_cents !== (q.night_cents || 0)) {
+    throw new ApiError(500, 'Inconsistência de tarifa. Calcule novamente.');
+  }
+  // A tarifa vale pelo horário do PEDIDO. Se a faixa noturna começou ou
+  // acabou (ou a central mudou o percentual) depois da cotação, o passageiro
+  // precisa ver o preço novo antes: o pedido é recusado e o app recalcula.
+  const rule = nightRule();
+  const pctNow = isNight(now(), rule) ? rule.pct : 0;
+  if (pctNow !== (q.night_pct || 0)) {
+    throw Object.assign(new ApiError(409, 'O preço desta corrida mudou. Confira o novo valor antes de confirmar.'),
+      { code: 'tarifa_mudou' });
+  }
+
+  const commissionPct = getSettingNum('commission_pct');
+  const rid = id('rid');
+  const t = now();
+  // No modo split a cobrança só pode nascer depois que sabemos QUEM recebe,
+  // então a corrida já sai procurando parceiro e o pagamento vem em seguida.
+  const payLater = method !== 'dinheiro' && chargeAfterAccept();
+  const initialStatus = (method === 'dinheiro' || payLater) ? 'requested' : 'pending_payment';
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Reivindica a cotação PRIMEIRO, de forma atômica: só segue quem conseguir
+    // marcá-la como usada. Garante "uma cotação = uma corrida" mesmo sob dois
+    // cliques ou duas requisições simultâneas, sem depender de o banco ser
+    // síncrono. (A checagem de corrida ativa acima é a segunda barreira.)
+    const claim = db.prepare('UPDATE ride_quotes SET used = 1 WHERE id = ? AND used = 0').run(q.id);
+    if (claim.changes !== 1) throw new ApiError(409, 'Esta cotação já foi utilizada.');
+    db.prepare(`INSERT INTO rides
+      (id, quote_id, passenger_id, category, status, origin_text, origin_lat, origin_lng,
+       dest_text, dest_lat, dest_lng, distance_m, duration_s, price_cents, commission_pct,
+       payment_method, payment_status, route_geojson, route_provider, route_mode, requested_at,
+       base_price_cents, night_pct, night_cents)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'criado',?,?,?,?,?,?,?)`)
+      .run(rid, q.id, user.id, q.category, initialStatus, q.origin_text, q.origin_lat, q.origin_lng,
+        q.dest_text, q.dest_lat, q.dest_lng, q.distance_m, q.duration_s, q.price_cents,
+        commissionPct, method, q.route_geojson, q.route_provider, q.route_mode, t,
+        expected.base_price_cents, expected.night_pct, expected.night_cents);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+
+  rideEvent(rid, 'requested', user.id, `pagamento: ${method}`);
+
+  if (payLater) {
+    const notified = dispatchRide(getRide(rid));
+    notify(user.id, 'ride_requested', 'Procurando mototaxista…',
+      {
+        body: 'Você paga assim que um parceiro aceitar a corrida.',
+        rideId: rid,
+      });
+    return { rideId: rid, notified };
+  }
+
+  // Abre a cobrança no provedor.
+  let payment;
+  try {
+    payment = await createCharge({
+      rideId: rid, method, amountCents: q.price_cents,
+      payerEmail: user.email, payerName: user.name,
+      description: `Corrida VAIRO ${q.origin_text} → ${q.dest_text}`,
+      cardToken: card.cardToken,
+      installments: 1,
+      cardPaymentMethodId: card.cardBrand,
+      notificationUrl: process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL}/api/webhooks/mercadopago` : undefined,
+    });
+  } catch (e: any) {
+    db.prepare(`UPDATE rides SET status='cancelled', cancelled_at=?, cancelled_by='sistema',
+      cancel_reason=? WHERE id = ?`).run(now(), `Falha no pagamento: ${e?.message}`, rid);
+    // a cobrança nem abriu: a cotação volta a valer para tentar de novo
+    // (com outra forma de pagamento) sem "Esta cotação já foi utilizada"
+    db.prepare('UPDATE ride_quotes SET used = 0 WHERE id = ?').run(q.id);
+    throw e;
+  }
+
+  let notified = 0;
+  if (method === 'dinheiro') {
+    notified = dispatchRide(getRide(rid));
+    notify(user.id, 'ride_requested', 'Procurando mototaxista…',
+      { body: notified ? `${notified} mototaxista(s) avisados.` : 'Nenhum parceiro livre agora — seguimos tentando.', rideId: rid });
+  } else if (isReleasable(payment)) {
+    notified = releaseRideForDispatch(rid);
+  } else {
+    notify(user.id, 'payment_pending', 'Conclua o pagamento',
+      {
+        body: method === 'pix'
+          ? 'Escaneie o QR Code do Pix para liberar sua corrida.'
+          : 'Estamos confirmando o pagamento do cartão.', rideId: rid, push: false,
+      });
+  }
+  return { rideId: rid, notified };
+}
+
+// ---------------------------------------------------------------
 // Rotas
 // ---------------------------------------------------------------
 
@@ -648,42 +822,7 @@ export const rideRoutes: Route[] = [
       lat: reqNum(b.dest?.lat, 'destino.lat'), lng: reqNum(b.dest?.lng, 'destino.lng'),
       text: reqStr(b.dest?.text, 'destino', 300),
     };
-    assertInCoverage(origin, 'embarque');
-    assertInCoverage(dest, 'destino');
-    if (haversineM(origin.lat, origin.lng, dest.lat, dest.lng) < 80) {
-      throw new ApiError(422, 'Origem e destino são praticamente o mesmo ponto.');
-    }
-
-    // O preço SEMPRE usa a distância da rota calculada pelo serviço,
-    // nunca a linha reta (salvo quando nada responde — e aí fica marcado).
-    const rt = await computeRoute(origin, dest);
-    const ttl = getSettingNum('quote_ttl_min') * 60_000;
-    const t = now();                       // relógio do servidor (nunca o do aparelho)
-    const rule = nightRule();
-    const quotes = allFares().map(fare => {
-      // preço normal pela tarifa + adicional noturno, se for a faixa
-      const p = priceAt(computePriceCents(fare, rt.distance_m), t, rule);
-      const qid = id('qte');
-      db.prepare(`INSERT INTO ride_quotes
-        (id, user_id, category, origin_text, origin_lat, origin_lng, dest_text, dest_lat, dest_lng,
-         distance_m, duration_s, price_cents, base_cents, included_m, per_km_cents,
-         route_geojson, route_estimated, route_provider, route_mode, created_at, expires_at,
-         base_price_cents, night_pct, night_cents)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(qid, user!.id, fare.category, origin.text, origin.lat, origin.lng,
-          dest.text, dest.lat, dest.lng, rt.distance_m, rt.duration_s, p.price_cents,
-          fare.base_cents, fare.included_m, fare.per_km_cents,
-          JSON.stringify(rt.geometry), rt.estimated ? 1 : 0,
-          rt.provider, rt.mode, t, t + ttl,
-          p.base_price_cents, p.night_pct, p.night_cents);
-      return {
-        // o passageiro vê só o preço final; a decomposição fica na central
-        id: qid, category: fare.category, label: fare.label,
-        price_cents: p.price_cents,
-        distance_m: rt.distance_m, duration_s: rt.duration_s,
-        expires_at: t + ttl,
-      };
-    });
+    const { quotes, rt } = await createQuotes(user!.id, origin, dest);
     json(res, 200, {
       quotes,
       route: {
@@ -705,131 +844,16 @@ export const rideRoutes: Route[] = [
     assertTermsAccepted(user!);
     const b = await readBody(req);
     const quoteId = reqStr(b.quote_id, 'cotação', 60);
-    const method = (['dinheiro', 'pix', 'cartao'].includes(b.payment_method)
-      ? b.payment_method : 'dinheiro') as Method;
-
-    const methodInfo = availableMethods().find(m => m.method === method);
-    if (!methodInfo?.enabled) {
-      throw new ApiError(400, `Forma de pagamento indisponível: ${methodInfo?.note || method}.`);
-    }
-
-    const active = db.prepare(`SELECT id FROM rides WHERE passenger_id = ?
-      AND status IN ('pending_payment','requested','accepted','in_progress','awaiting_confirmation')`)
-      .get(user!.id) as any;
-    if (active) throw new ApiError(409, 'Você já tem uma corrida em andamento.');
-
-    const q = db.prepare('SELECT * FROM ride_quotes WHERE id = ?').get(quoteId) as any;
-    if (!q || q.user_id !== user!.id) throw new ApiError(404, 'Cotação não encontrada.');
-    if (q.used) throw new ApiError(409, 'Esta cotação já foi utilizada.');
-    if (q.expires_at < now()) throw new ApiError(410, 'Cotação expirada. Calcule novamente.');
-
-    // Reconfere o preço no servidor a partir dos dados persistidos da cotação
-    // (valor normal pela tarifa + o percentual noturno gravado nela).
-    const normal = computePriceCents(
-      {
-        category: q.category, label: '', base_cents: q.base_cents,
-        included_m: q.included_m, per_km_cents: q.per_km_cents,
-      }, q.distance_m);
-    const expected = applySurcharge(normal, q.night_pct || 0);
-    if (expected.price_cents !== q.price_cents || expected.night_cents !== (q.night_cents || 0)) {
-      throw new ApiError(500, 'Inconsistência de tarifa. Calcule novamente.');
-    }
-    // A tarifa vale pelo horário do PEDIDO. Se a faixa noturna começou ou
-    // acabou (ou a central mudou o percentual) depois da cotação, o passageiro
-    // precisa ver o preço novo antes: o pedido é recusado e o app recalcula.
-    const rule = nightRule();
-    const pctNow = isNight(now(), rule) ? rule.pct : 0;
-    if (pctNow !== (q.night_pct || 0)) {
-      json(res, 409, {
-        error: 'O preço desta corrida mudou. Confira o novo valor antes de confirmar.',
-        code: 'tarifa_mudou',
-      });
-      return;
-    }
-
-    const commissionPct = getSettingNum('commission_pct');
-    const rid = id('rid');
-    const t = now();
-    // No modo split a cobrança só pode nascer depois que sabemos QUEM recebe,
-    // então a corrida já sai procurando parceiro e o pagamento vem em seguida.
-    const payLater = method !== 'dinheiro' && chargeAfterAccept();
-    const initialStatus = (method === 'dinheiro' || payLater) ? 'requested' : 'pending_payment';
-
-    db.exec('BEGIN IMMEDIATE');
     try {
-      // Reivindica a cotação PRIMEIRO, de forma atômica: só segue quem conseguir
-      // marcá-la como usada. Garante "uma cotação = uma corrida" mesmo sob dois
-      // cliques ou duas requisições simultâneas, sem depender de o banco ser
-      // síncrono. (A checagem de corrida ativa acima é a segunda barreira.)
-      const claim = db.prepare('UPDATE ride_quotes SET used = 1 WHERE id = ? AND used = 0').run(q.id);
-      if (claim.changes !== 1) throw new ApiError(409, 'Esta cotação já foi utilizada.');
-      db.prepare(`INSERT INTO rides
-        (id, quote_id, passenger_id, category, status, origin_text, origin_lat, origin_lng,
-         dest_text, dest_lat, dest_lng, distance_m, duration_s, price_cents, commission_pct,
-         payment_method, payment_status, route_geojson, route_provider, route_mode, requested_at,
-         base_price_cents, night_pct, night_cents)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'criado',?,?,?,?,?,?,?)`)
-        .run(rid, q.id, user!.id, q.category, initialStatus, q.origin_text, q.origin_lat, q.origin_lng,
-          q.dest_text, q.dest_lat, q.dest_lng, q.distance_m, q.duration_s, q.price_cents,
-          commissionPct, method, q.route_geojson, q.route_provider, q.route_mode, t,
-          expected.base_price_cents, expected.night_pct, expected.night_cents);
-      db.exec('COMMIT');
-    } catch (e) { db.exec('ROLLBACK'); throw e; }
-
-    rideEvent(rid, 'requested', user!.id, `pagamento: ${method}`);
-
-    if (payLater) {
-      const notified = dispatchRide(getRide(rid));
-      notify(user!.id, 'ride_requested', 'Procurando mototaxista…',
-        {
-          body: 'Você paga assim que um parceiro aceitar a corrida.',
-          rideId: rid,
-        });
-      json(res, 201, { ride: rideViewForPassenger(getRide(rid)), notified_drivers: notified });
-      return;
-    }
-
-    // Abre a cobrança no provedor.
-    let payment;
-    try {
-      payment = await createCharge({
-        rideId: rid, method, amountCents: q.price_cents,
-        payerEmail: user!.email, payerName: user!.name,
-        description: `Corrida VAIRO ${q.origin_text} → ${q.dest_text}`,
+      const r = await createRideFromQuote(user!, quoteId, b.payment_method, {
         cardToken: typeof b.card_token === 'string' ? b.card_token : undefined,
-        installments: 1,
-        cardPaymentMethodId: typeof b.card_brand === 'string' ? b.card_brand : undefined,
-        notificationUrl: process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL}/api/webhooks/mercadopago` : undefined,
+        cardBrand: typeof b.card_brand === 'string' ? b.card_brand : undefined,
       });
+      json(res, 201, { ride: rideViewForPassenger(getRide(r.rideId)), notified_drivers: r.notified });
     } catch (e: any) {
-      db.prepare(`UPDATE rides SET status='cancelled', cancelled_at=?, cancelled_by='sistema',
-        cancel_reason=? WHERE id = ?`).run(now(), `Falha no pagamento: ${e?.message}`, rid);
-      // a cobrança nem abriu: a cotação volta a valer para tentar de novo
-      // (com outra forma de pagamento) sem "Esta cotação já foi utilizada"
-      db.prepare('UPDATE ride_quotes SET used = 0 WHERE id = ?').run(q.id);
+      if (e?.code === 'tarifa_mudou') { json(res, 409, { error: e.message, code: e.code }); return; }
       throw e;
     }
-
-    let notified = 0;
-    if (method === 'dinheiro') {
-      notified = dispatchRide(getRide(rid));
-      notify(user!.id, 'ride_requested', 'Procurando mototaxista…',
-        { body: notified ? `${notified} mototaxista(s) avisados.` : 'Nenhum parceiro livre agora — seguimos tentando.', rideId: rid });
-    } else if (isReleasable(payment)) {
-      notified = releaseRideForDispatch(rid);
-    } else {
-      notify(user!.id, 'payment_pending', 'Conclua o pagamento',
-        {
-          body: method === 'pix'
-            ? 'Escaneie o QR Code do Pix para liberar sua corrida.'
-            : 'Estamos confirmando o pagamento do cartão.', rideId: rid, push: false,
-        });
-    }
-
-    json(res, 201, {
-      ride: rideViewForPassenger(getRide(rid)),
-      notified_drivers: notified,
-    });
   }),
 
   /** Polling do pagamento (Pix) — consulta o provedor e libera a corrida. */

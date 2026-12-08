@@ -1,0 +1,216 @@
+/**
+ * Corridas pelo WhatsApp — webhook da Meta e rotas da central.
+ */
+import { db, audit, getCredential, setCredential, credentialSource, setSetting } from '../db.ts';
+import { ApiError, json, maskSecret, now, readBody, readRawBody, reqStr } from '../util.ts';
+import { route, type Route } from '../router.ts';
+import { WA_CREDENTIALS, WA_DEFAULTS, isSim, verifySignature, waCheck, waEnabled, waSend, waSetting } from './api.ts';
+import { handleInbound, setSession, type Inbound } from './bot.ts';
+
+/** Uma fila por número: mensagens do mesmo cliente são tratadas em ordem. */
+const queues = new Map<string, Promise<void>>();
+function enqueue(m: Inbound): Promise<void> {
+  const prev = queues.get(m.phone) || Promise.resolve();
+  const next = prev.then(() => handleInbound(m)).catch(e => console.error('[whatsapp] mensagem:', e?.message || e));
+  queues.set(m.phone, next);
+  next.finally(() => { if (queues.get(m.phone) === next) queues.delete(m.phone); });
+  return next;
+}
+
+/** Converte o corpo do webhook da Meta nas mensagens que o robô entende. */
+export function parseWebhook(body: any): Inbound[] {
+  const out: Inbound[] = [];
+  for (const entry of body?.entry || []) {
+    for (const change of entry?.changes || []) {
+      const v = change?.value || {};
+      const names = new Map<string, string>((v.contacts || []).map((c: any) => [String(c.wa_id), c.profile?.name]));
+      for (const st of v.statuses || []) {
+        if (st?.id) db.prepare('UPDATE wa_messages SET status = ? WHERE wa_id = ?').run(String(st.status || '').slice(0, 20), String(st.id));
+      }
+      for (const msg of v.messages || []) {
+        const phone = String(msg.from || '').replace(/\D/g, '');
+        if (!phone) continue;
+        const base = { phone, name: names.get(phone) || undefined, waId: msg.id ? String(msg.id) : undefined };
+        if (msg.type === 'text') out.push({ ...base, type: 'text', text: String(msg.text?.body || '').slice(0, 1000) });
+        else if (msg.type === 'location') {
+          out.push({ ...base, type: 'location', lat: Number(msg.location?.latitude), lng: Number(msg.location?.longitude),
+            address: [msg.location?.name, msg.location?.address].filter(Boolean).join(' — ') || undefined });
+        } else if (msg.type === 'interactive') {
+          const r = msg.interactive?.button_reply || msg.interactive?.list_reply;
+          if (r) out.push({ ...base, type: 'button', buttonId: String(r.id), buttonTitle: String(r.title || '') });
+        } else if (msg.type === 'button') {
+          out.push({ ...base, type: 'button', buttonId: String(msg.button?.payload || ''), buttonTitle: String(msg.button?.text || '') });
+        } else {
+          out.push({ ...base, type: 'other' });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const DRIVER_MODES = ['whatsapp', 'todas', 'desligado'];
+
+export const whatsappRoutes: Route[] = [
+
+  // ---------------- webhook da Meta ----------------
+
+  /** Verificação do webhook (a Meta chama ao cadastrar a URL). */
+  route('GET /api/webhooks/whatsapp', null, ({ res, query }) => {
+    const token = getCredential('WA_VERIFY_TOKEN');
+    if (query.get('hub.mode') === 'subscribe' && token && query.get('hub.verify_token') === token) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(String(query.get('hub.challenge') || ''));
+      return;
+    }
+    json(res, 403, { error: 'Verificação recusada.' });
+  }),
+
+  /** Mensagens recebidas. Só com a assinatura da Meta válida. */
+  route('POST /api/webhooks/whatsapp', null, async ({ req, res }) => {
+    const raw = await readRawBody(req, 1024 * 1024);
+    if (!verifySignature(raw, String(req.headers['x-hub-signature-256'] || ''))) {
+      json(res, 401, { error: 'assinatura inválida' });
+      return;
+    }
+    json(res, 200, { ok: true });              // a Meta quer resposta rápida
+    if (!waEnabled()) return;                   // desligado na central: ignora
+    let body: any = {};
+    try { body = JSON.parse(raw.toString('utf8')); } catch { return; }
+    for (const m of parseWebhook(body)) void enqueue(m);
+  }),
+
+  // ---------------- central ----------------
+
+  route('GET /api/admin/whatsapp', 'admin', ({ res, req }) => {
+    const base = (getCredential('PUBLIC_URL') || process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, '');
+    const conversations = db.prepare(`SELECT s.phone, s.state, s.human, s.updated_at, c.name, c.blocked, c.user_id,
+        (SELECT body FROM wa_messages m WHERE m.phone = s.phone ORDER BY at DESC LIMIT 1) last_body
+      FROM wa_sessions s LEFT JOIN wa_contacts c ON c.phone = s.phone
+      ORDER BY s.human DESC, s.updated_at DESC LIMIT 60`).all();
+    const day = now() - 24 * 3600_000;
+    json(res, 200, {
+      enabled: waEnabled(),
+      webhook_url: `${base}/api/webhooks/whatsapp`,
+      credentials: Object.fromEntries(WA_CREDENTIALS.map(k => {
+        const v = getCredential(k);
+        return [k, { filled: !!v, value: maskSecret(v), source: credentialSource(k) }];
+      })),
+      settings: Object.fromEntries(Object.keys(WA_DEFAULTS).map(k => [k, waSetting(k)])),
+      stats: {
+        contacts: (db.prepare(`SELECT COUNT(*) c FROM wa_contacts WHERE phone NOT LIKE 'sim%'`).get() as any).c,
+        messages_24h: (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE at > ? AND phone NOT LIKE 'sim%'`).get(day) as any).c,
+        out_24h: (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE at > ? AND direction = 'out' AND phone NOT LIKE 'sim%' AND status <> 'falhou'`).get(day) as any).c,
+        failed_24h: (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE at > ? AND status = 'falhou'`).get(day) as any).c,
+        waiting_human: (db.prepare('SELECT COUNT(*) c FROM wa_sessions WHERE human = 1').get() as any).c,
+        rides_30d: (db.prepare(`SELECT COUNT(*) c FROM rides r JOIN wa_contacts c ON c.user_id = r.passenger_id
+          WHERE c.phone NOT LIKE 'sim%' AND r.requested_at > ?`).get(now() - 30 * 86400_000) as any).c,
+      },
+      conversations,
+    });
+  }),
+
+  route('PUT /api/admin/whatsapp', 'admin', async ({ req, res, user }) => {
+    const b = await readBody(req);
+    const changed: string[] = [];
+    for (const k of WA_CREDENTIALS) {
+      const v = b.credentials?.[k];
+      if (v === undefined || v === null || String(v).startsWith('••••')) continue;
+      const value = String(v).trim();
+      if (value && !/^[A-Za-z0-9_\-.|]{4,400}$/.test(value)) throw new ApiError(400, `Valor inválido em ${k}.`);
+      setCredential(k, value, user!.id);
+      changed.push(`${k} ${value ? 'definido' : 'removido'}`);
+    }
+    const s = b.settings || {};
+    const check: Record<string, (v: string) => boolean> = {
+      wa_enabled: v => ['0', '1'].includes(v),
+      wa_driver_mode: v => DRIVER_MODES.includes(v),
+      wa_driver_fallback_s: v => /^\d{1,3}$/.test(v) && Number(v) <= 600,
+      wa_driver_max: v => /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 50,
+      wa_driver_template: v => /^[a-z0-9_]{0,512}$/.test(v),
+      wa_template_lang: v => /^[a-z]{2}(_[A-Z]{2})?$/.test(v),
+    };
+    for (const k of Object.keys(WA_DEFAULTS)) {
+      if (s[k] === undefined) continue;
+      const v = String(s[k]).trim();
+      if (!check[k](v)) throw new ApiError(400, `Valor inválido em ${k}.`);
+      if (k === 'wa_enabled' && v === '1' && !(getCredential('WA_PHONE_NUMBER_ID') && getCredential('WA_ACCESS_TOKEN') && getCredential('WA_APP_SECRET'))) {
+        throw new ApiError(400, 'Para ligar, salve antes o ID do número, o token e o segredo do app.');
+      }
+      setSetting(k, v);
+      changed.push(`${k}=${v}`);
+    }
+    if (changed.length) audit(user!.id, 'whatsapp_config', 'settings', undefined, changed.join('; '));
+    json(res, 200, { ok: true, changed });
+  }),
+
+  route('POST /api/admin/whatsapp/check', 'admin', async ({ res }) => {
+    json(res, 200, await waCheck());
+  }),
+
+  route('GET /api/admin/whatsapp/conversations/:phone', 'admin', ({ res, params }) => {
+    const phone = params.phone;
+    const messages = db.prepare(`SELECT id, direction, type, body, payload, status, error, by_user, at FROM wa_messages
+      WHERE phone = ? ORDER BY at DESC, id DESC LIMIT 200`).all(phone).reverse();
+    json(res, 200, {
+      contact: db.prepare('SELECT * FROM wa_contacts WHERE phone = ?').get(phone) ?? null,
+      session: db.prepare('SELECT * FROM wa_sessions WHERE phone = ?').get(phone) ?? null,
+      messages,
+    });
+  }),
+
+  /** Atendimento humano: a central responde. Só dentro da janela de 24 h (regra da Meta). */
+  route('POST /api/admin/whatsapp/conversations/:phone/send', 'admin', async ({ req, res, user, params }) => {
+    const phone = params.phone;
+    const b = await readBody(req);
+    const textIn = reqStr(b.text, 'mensagem', 2000);
+    const c = db.prepare('SELECT last_in_at FROM wa_contacts WHERE phone = ?').get(phone) as any;
+    if (!c) throw new ApiError(404, 'Conversa não encontrada.');
+    if (!isSim(phone) && (!c.last_in_at || now() - c.last_in_at > 24 * 3600_000)) {
+      throw new ApiError(409, 'Passaram 24 h desde a última mensagem do cliente: a Meta só permite mensagem por modelo aprovado.');
+    }
+    db.prepare(`INSERT INTO wa_sessions (phone, state, human, updated_at) VALUES (?, 'inicio', 1, ?)
+      ON CONFLICT(phone) DO UPDATE SET human = 1, updated_at = excluded.updated_at`).run(phone, now());
+    const ok = await waSend(phone, { text: textIn }, user!.id);
+    audit(user!.id, 'whatsapp_reply', 'whatsapp', phone.slice(-4), textIn.slice(0, 120));
+    json(res, ok ? 200 : 502, ok ? { ok: true } : { error: 'A Meta recusou o envio. Veja o motivo na conversa.' });
+  }),
+
+  /** Encerra o atendimento: o robô volta a responder. */
+  route('POST /api/admin/whatsapp/conversations/:phone/resolve', 'admin', ({ res, user, params }) => {
+    db.prepare('UPDATE wa_sessions SET human = 0, updated_at = ? WHERE phone = ?').run(now(), params.phone);
+    audit(user!.id, 'whatsapp_resolve', 'whatsapp', params.phone.slice(-4));
+    json(res, 200, { ok: true });
+  }),
+
+  route('POST /api/admin/whatsapp/conversations/:phone/block', 'admin', async ({ req, res, user, params }) => {
+    const b = await readBody(req);
+    const blocked = b.blocked ? 1 : 0;
+    db.prepare('UPDATE wa_contacts SET blocked = ? WHERE phone = ?').run(blocked, params.phone);
+    audit(user!.id, blocked ? 'whatsapp_block' : 'whatsapp_unblock', 'whatsapp', params.phone.slice(-4));
+    json(res, 200, { ok: true });
+  }),
+
+  /**
+   * Simulador: a central conversa com o robô como se fosse um cliente (ou um
+   * mototaxista, usando o telefone do cadastro dele). Nada vai para a Meta.
+   */
+  route('POST /api/admin/whatsapp/simulate', 'admin', async ({ req, res }) => {
+    const b = await readBody(req);
+    const digits = String(b.phone || '').replace(/\D/g, '').slice(0, 15);
+    if (digits.length < 10) throw new ApiError(400, 'Informe um número de teste com DDD (ex.: 44999990000).');
+    const phone = 'sim' + (digits.startsWith('55') ? digits : '55' + digits);
+    const base: Inbound = { phone, name: typeof b.name === 'string' ? b.name.slice(0, 60) : undefined, waId: `sim-${now()}-${Math.random()}`, type: 'other' };
+    if (b.reset === true) {
+      db.prepare('DELETE FROM wa_sessions WHERE phone = ?').run(phone);
+      json(res, 200, { ok: true, phone }); return;
+    }
+    if (typeof b.button_id === 'string') await enqueue({ ...base, type: 'button', buttonId: b.button_id, buttonTitle: String(b.button_title || '') });
+    else if (Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)) && b.lat !== undefined) {
+      await enqueue({ ...base, type: 'location', lat: Number(b.lat), lng: Number(b.lng), address: typeof b.address === 'string' ? b.address : undefined });
+    } else await enqueue({ ...base, type: 'text', text: reqStr(b.text, 'mensagem', 1000) });
+    json(res, 200, { ok: true, phone });
+  }),
+];
+
+export { setSession };

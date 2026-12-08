@@ -75,6 +75,7 @@ const SECTIONS = {
   rides: secRides, finance: secFinance, issues: secIssues,
   payments: secPayments, maps: secMaps, settings: secSettings,
   audit: secAudit, support: secSupport, privacy: secPrivacy, announcements: secAnnouncements,
+  whatsapp: secWhatsapp,
 };
 
 function go(sec) {
@@ -1748,4 +1749,242 @@ async function secSupport() {
       secSupport();
     }, { okMsg: 'Resposta enviada.' }).catch(() => { });
   });
+}
+
+/* ============ WhatsApp (API oficial da Meta) ============ */
+const WA = { open: null, simPhone: '', timer: null };
+const WA_CRED = {
+  WA_PHONE_NUMBER_ID: ['ID do número', 'Meta → WhatsApp → Configuração da API → "Identificação do número de telefone"'],
+  WA_ACCESS_TOKEN: ['Token de acesso permanente', 'Token do usuário do sistema (não o temporário de 24 h)'],
+  WA_APP_SECRET: ['Chave secreta do app', 'Configurações do app → Básico → Chave secreta (confere as mensagens)'],
+  WA_VERIFY_TOKEN: ['Token de verificação do webhook', 'Um texto que você inventa e cola igual na Meta'],
+};
+
+function waMsgHtml(m, interactive) {
+  const mine = m.direction === 'in';
+  let p = {};
+  try { p = m.payload ? JSON.parse(m.payload) : {}; } catch { }
+  let extra = '';
+  const btn = (id, title) => interactive
+    ? `<button class="btn btn-outline btn-sm" style="margin:4px 4px 0 0" data-wabtn="${escapeHtml(id)}" data-watitle="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+    : `<span class="pill">${escapeHtml(title)}</span> `;
+  if (!mine && p.buttons) extra = `<div>${p.buttons.buttons.map(b => btn(b.id, b.title)).join('')}</div>`;
+  if (!mine && p.list) extra = `<div>${p.list.rows.map(r => btn(r.id, r.title + (r.description ? ' · ' + r.description : ''))).join('')}</div>`;
+  if (!mine && p.template) extra = `<div>${(p.template.buttons || []).map(b => btn(b, 'Aceitar corrida')).join('')}</div>`;
+  if (!mine && p.location_request && interactive) extra = `<div><button class="btn btn-outline btn-sm" style="margin-top:4px" data-waloc="1">📍 Enviar localização</button></div>`;
+  if (!mine && p.location) extra = `<div class="small"><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${p.location.lat},${p.location.lng}">abrir no mapa</a></div>`;
+  if (!mine && p.image) extra = `<div><img alt="QR Pix" style="max-width:160px;background:#fff;border-radius:8px;margin-top:4px" src="data:image/png;base64,${escapeHtml(p.image.png_base64)}"></div>`;
+  const st = m.status === 'falhou' ? ` · <b style="color:var(--danger)">falhou: ${escapeHtml(m.error || '')}</b>`
+    : m.direction === 'out' && m.status ? ` · ${escapeHtml(m.status)}` : '';
+  return `<div class="chat-msg ${mine ? 'other' : 'me'}" style="white-space:pre-wrap;max-width:88%;${mine ? '' : 'font-weight:500'}">${escapeHtml(m.body || '').replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}${extra}
+    <div class="small" style="opacity:.7;margin-top:2px">${new Date(m.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${m.by_user ? ' · central' : ''}${st}</div></div>`;
+}
+
+async function secWhatsapp() {
+  clearInterval(WA.timer);
+  const d = await api('/api/admin/whatsapp');
+  const s = d.settings;
+  const credOk = ['WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'WA_APP_SECRET', 'WA_VERIFY_TOKEN'].every(k => d.credentials[k].filled);
+  main().innerHTML = `
+    <h2 class="mb">💬 WhatsApp</h2>
+    <div class="card">
+      <h3>Situação ${d.enabled ? '<span class="pill green">Atendendo</span>' : '<span class="pill yellow">Desligado</span>'}</h3>
+      <p class="muted small">Clientes pedem corrida pelo número oficial da VAIRO (API oficial da Meta). A corrida é criada no app,
+        vai para os mototaxistas online (mais perto primeiro) e, se ninguém aceitar, a VAIRO chama os mototaxistas pelo WhatsApp do cadastro.
+        Pagamento só em <b>Pix</b> ou <b>dinheiro</b>.</p>
+      <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:8px">
+        <div><b>${d.stats.contacts}</b><div class="muted small">contatos</div></div>
+        <div><b>${d.stats.rides_30d}</b><div class="muted small">corridas (30 dias)</div></div>
+        <div><b>${d.stats.messages_24h}</b><div class="muted small">mensagens (24 h)</div></div>
+        <div><b>${d.stats.failed_24h}</b><div class="muted small">envios com falha (24 h)</div></div>
+        <div><b>${d.stats.waiting_human}</b><div class="muted small">esperando atendente</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Conversas</h3>
+      ${d.conversations.length ? d.conversations.map(c => `
+        <div class="list-item" style="cursor:pointer" data-waconv="${escapeHtml(c.phone)}">
+          <span style="font-size:1.1rem">${c.human ? '👩‍💼' : c.phone.startsWith('sim') ? '🧪' : '💬'}</span>
+          <div class="li-main">
+            <div class="li-title">${escapeHtml(c.name || 'Sem nome')} · ${escapeHtml(c.phone.startsWith('sim') ? 'simulador ' + c.phone.slice(3) : '+' + c.phone)}
+              ${c.human ? '<span class="pill yellow">atendente</span>' : ''}${c.blocked ? '<span class="pill red">bloqueado</span>' : ''}</div>
+            <div class="li-sub">${escapeHtml((c.last_body || '').slice(0, 90))} · ${new Date(c.updated_at).toLocaleString('pt-BR')}</div>
+          </div>
+        </div>`).join('') : '<p class="muted small">Nenhuma conversa ainda.</p>'}
+      <div id="wa-conv"></div>
+    </div>
+
+    <div class="card">
+      <h3>🧪 Simulador</h3>
+      <p class="muted small">Converse com o robô como se fosse um cliente. Nada vai para a Meta e não tem custo; a corrida criada é de verdade
+        no app (os mototaxistas online recebem). Para testar o aceite pelo WhatsApp, use aqui o celular de um mototaxista do cadastro.</p>
+      <div class="field"><label for="wa-sim-phone">Número de teste (com DDD)</label>
+        <input class="input" id="wa-sim-phone" inputmode="tel" placeholder="44999990000" value="${escapeHtml(WA.simPhone)}"></div>
+      <div class="chat-box" id="wa-sim-log" style="max-height:420px;min-height:80px;background:var(--card-2);border-radius:10px;padding:8px"></div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <input class="input" id="wa-sim-text" placeholder="Escreva como o cliente (ex.: oi)" maxlength="1000">
+        <button class="btn btn-primary" id="wa-sim-send" type="button">Enviar</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        <button class="btn btn-outline btn-sm" id="wa-sim-loc" type="button">📍 Enviar localização</button>
+        <button class="btn btn-outline btn-sm" id="wa-sim-reset" type="button">Recomeçar conversa</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Chamar mototaxistas pelo WhatsApp</h3>
+      <p class="muted small">Usa o celular do cadastro de cada mototaxista aprovado. Ele recebe: nome da cliente, endereço e localização de embarque,
+        destino e se a corrida <b>já foi paga no Pix</b> ou se deve <b>receber em dinheiro</b>, com o botão <b>Aceitar corrida</b>.
+        O primeiro que tocar leva (o mesmo aceite do app); quem tocar depois recebe "outro mototaxista já pegou".</p>
+      <div class="field"><label for="wa-mode">Quando chamar</label>
+        <select class="input" id="wa-mode">
+          <option value="whatsapp" ${s.wa_driver_mode === 'whatsapp' ? 'selected' : ''}>Só nas corridas pedidas pelo WhatsApp</option>
+          <option value="todas" ${s.wa_driver_mode === 'todas' ? 'selected' : ''}>Em todas as corridas (app e WhatsApp)</option>
+          <option value="desligado" ${s.wa_driver_mode === 'desligado' ? 'selected' : ''}>Não chamar pelo WhatsApp</option>
+        </select></div>
+      <div class="field"><label for="wa-wait">Esperar aceite no app por (segundos)</label>
+        <input class="input" id="wa-wait" type="number" min="0" max="600" value="${escapeHtml(s.wa_driver_fallback_s)}">
+        <p class="muted small" style="margin-top:4px">Se não há ninguém online no app, chama na hora.</p></div>
+      <div class="field"><label for="wa-max">Quantos mototaxistas chamar por corrida (mais perto primeiro)</label>
+        <input class="input" id="wa-max" type="number" min="1" max="50" value="${escapeHtml(s.wa_driver_max)}"></div>
+      <div class="field"><label for="wa-tpl">Modelo aprovado na Meta (para quem não falou com a VAIRO nas últimas 24 h)</label>
+        <input class="input" id="wa-tpl" value="${escapeHtml(s.wa_driver_template)}" placeholder="nova_corrida_vairo">
+        <p class="muted small" style="margin-top:4px">Categoria <b>Utilidade</b>, idioma ${escapeHtml(s.wa_template_lang)}, texto com 5 variáveis:
+          {{1}} cliente, {{2}} embarque, {{3}} destino, {{4}} pagamento, {{5}} valor do mototaxista; botão de resposta rápida "Aceitar corrida".
+          Passo a passo em docs/WHATSAPP.md.</p></div>
+      <button class="btn btn-primary" id="wa-save-drv" type="button">Salvar</button>
+    </div>
+
+    <div class="card">
+      <h3>Conexão com a Meta</h3>
+      <div class="field"><label>URL do webhook (colar na Meta)</label>
+        <div style="display:flex;gap:6px"><input class="input" readonly value="${escapeHtml(d.webhook_url)}" id="wa-hook">
+          <button class="btn btn-outline btn-sm" type="button" id="wa-copy">Copiar</button></div>
+        <p class="muted small" style="margin-top:4px">Campo a assinar no webhook: <b>messages</b>.</p></div>
+      ${Object.entries(WA_CRED).map(([k, [label, help]]) => `
+        <div class="field"><label for="wa-${k}">${label} ${d.credentials[k].filled ? `<span class="pill green">salvo ${escapeHtml(d.credentials[k].value || '')}${d.credentials[k].source === 'ambiente' ? ' (servidor)' : ''}</span>` : '<span class="pill yellow">falta</span>'}</label>
+          <input class="input" id="wa-${k}" type="password" autocomplete="off" placeholder="${d.credentials[k].filled ? 'deixe em branco para manter' : ''}">
+          <p class="muted small" style="margin-top:4px">${help}</p></div>`).join('')}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="wa-save-cred" type="button">Salvar chaves</button>
+        <button class="btn btn-outline" id="wa-check" type="button">Testar conexão</button>
+        ${d.enabled ? '<button class="btn btn-danger" id="wa-toggle" type="button">Desligar atendimento</button>'
+          : `<button class="btn btn-primary" id="wa-toggle" type="button" ${credOk ? '' : 'disabled title="Salve as 4 chaves antes"'}>Ligar atendimento</button>`}
+      </div>
+    </div>`;
+
+  $('#wa-copy').onclick = () => { navigator.clipboard?.writeText(d.webhook_url); toast('URL copiada.', 'ok'); };
+  $('#wa-save-cred').onclick = () => withLoading($('#wa-save-cred'), async () => {
+    const credentials = {};
+    for (const k of Object.keys(WA_CRED)) { const v = $(`#wa-${k}`).value.trim(); if (v) credentials[k] = v; }
+    if (!Object.keys(credentials).length) throw new Error('Nada para salvar.');
+    await api('/api/admin/whatsapp', { method: 'PUT', body: { credentials } });
+    secWhatsapp();
+  }, { okMsg: 'Chaves salvas.' }).catch(() => { });
+  $('#wa-check').onclick = () => withLoading($('#wa-check'), async () => {
+    const r = await api('/api/admin/whatsapp/check', { method: 'POST' });
+    toast((r.ok ? '✅ ' : '⚠️ ') + r.detail, r.ok ? 'ok' : 'err');
+  }).catch(() => { });
+  $('#wa-toggle').onclick = async () => {
+    const on = !d.enabled;
+    if (on && !await confirmModal('Ligar o atendimento?', 'O robô passa a responder os clientes no número oficial da VAIRO e as corridas vão para os mototaxistas de verdade.', 'Ligar')) return;
+    await withLoading($('#wa-toggle'), async () => {
+      await api('/api/admin/whatsapp', { method: 'PUT', body: { settings: { wa_enabled: on ? '1' : '0' } } });
+      secWhatsapp();
+    }, { okMsg: on ? 'Atendimento ligado.' : 'Atendimento desligado.' }).catch(() => { });
+  };
+  $('#wa-save-drv').onclick = () => withLoading($('#wa-save-drv'), async () => {
+    await api('/api/admin/whatsapp', { method: 'PUT', body: { settings: {
+      wa_driver_mode: $('#wa-mode').value, wa_driver_fallback_s: $('#wa-wait').value.trim(),
+      wa_driver_max: $('#wa-max').value.trim(), wa_driver_template: $('#wa-tpl').value.trim(),
+    } } });
+  }, { okMsg: 'Salvo.' }).catch(() => { });
+
+  // ---- simulador ----
+  const simKey = () => {
+    const digits = $('#wa-sim-phone').value.replace(/\D/g, '');
+    WA.simPhone = digits;
+    return digits.length >= 10 ? 'sim' + (digits.startsWith('55') ? digits : '55' + digits) : null;
+  };
+  const renderSim = async () => {
+    const key = simKey();
+    const box = $('#wa-sim-log');
+    if (!box) return;
+    if (!key) { box.innerHTML = '<p class="muted small">Informe um número de teste e mande <b>oi</b>.</p>'; return; }
+    const r = await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(key)}`);
+    box.innerHTML = r.messages.map((m, i) => waMsgHtml(m, i >= r.messages.length - 6)).join('') || '<p class="muted small">Mande <b>oi</b> para começar.</p>';
+    box.scrollTop = box.scrollHeight;
+    $$('#wa-sim-log [data-wabtn]').forEach(b => b.onclick = () => simSend({ button_id: b.dataset.wabtn, button_title: b.dataset.watitle }));
+    $$('#wa-sim-log [data-waloc]').forEach(b => b.onclick = sendLoc);
+  };
+  const simSend = async msg => {
+    if (!simKey()) { toast('Informe o número de teste com DDD.', 'err'); return; }
+    try {
+      await api('/api/admin/whatsapp/simulate', { method: 'POST', body: { phone: WA.simPhone, name: 'Cliente Teste', ...msg } });
+    } catch (e) { toast(e.message, 'err'); }
+    renderSim();
+  };
+  const sendLoc = async () => {
+    const q = await askText('Enviar localização', 'Latitude, longitude (ex.: -24.4156, -53.5216) — copie do Google Maps');
+    if (!q) return;
+    const m = q.match(/(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)/);
+    if (!m) { toast('Use o formato -24.4156, -53.5216', 'err'); return; }
+    simSend({ lat: Number(m[1]), lng: Number(m[2]) });
+  };
+  $('#wa-sim-send').onclick = () => { const t = $('#wa-sim-text').value.trim(); if (!t) return; $('#wa-sim-text').value = ''; simSend({ text: t }); };
+  $('#wa-sim-text').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#wa-sim-send').click(); } };
+  $('#wa-sim-loc').onclick = sendLoc;
+  $('#wa-sim-reset').onclick = () => simSend({ reset: true });
+  $('#wa-sim-phone').onchange = renderSim;
+  renderSim().catch(() => { });
+
+  // ---- conversa aberta (atendimento) ----
+  const openConv = async phone => {
+    WA.open = phone;
+    const box = $('#wa-conv');
+    if (!box) return;
+    const r = await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(phone)}`);
+    const human = !!r.session?.human, blocked = !!r.contact?.blocked;
+    box.innerHTML = `
+      <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+      <h3>${escapeHtml(r.contact?.name || 'Sem nome')} · ${escapeHtml(phone.startsWith('sim') ? 'simulador' : '+' + phone)}</h3>
+      <div class="chat-box" style="max-height:380px;background:var(--card-2);border-radius:10px;padding:8px" id="wa-conv-log">
+        ${r.messages.map(m => waMsgHtml(m, false)).join('')}</div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <input class="input" id="wa-reply" placeholder="Responder como central (o robô pausa nesta conversa)" maxlength="2000">
+        <button class="btn btn-primary" id="wa-reply-send" type="button">Enviar</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        ${human ? '<button class="btn btn-outline btn-sm" id="wa-resolve" type="button">Encerrar atendimento (robô volta)</button>' : ''}
+        <button class="btn btn-outline btn-sm" id="wa-block" type="button">${blocked ? 'Desbloquear' : 'Bloquear número'}</button>
+      </div>
+      <p class="muted small mt">A Meta só deixa responder em até 24 h depois da última mensagem do cliente.</p>`;
+    const log = $('#wa-conv-log'); log.scrollTop = log.scrollHeight;
+    $('#wa-reply-send').onclick = () => withLoading($('#wa-reply-send'), async () => {
+      const text = $('#wa-reply').value.trim();
+      if (!text) return;
+      await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(phone)}/send`, { method: 'POST', body: { text } });
+      openConv(phone);
+    }).catch(() => { });
+    $('#wa-reply').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#wa-reply-send').click(); } };
+    if (human) $('#wa-resolve').onclick = () => withLoading($('#wa-resolve'), async () => {
+      await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(phone)}/resolve`, { method: 'POST' });
+      secWhatsapp();
+    }, { okMsg: 'Atendimento encerrado.' }).catch(() => { });
+    $('#wa-block').onclick = async () => {
+      if (!blocked && !await confirmModal('Bloquear este número?', 'O robô deixa de responder a ele.', 'Bloquear', true)) return;
+      await api(`/api/admin/whatsapp/conversations/${encodeURIComponent(phone)}/block`, { method: 'POST', body: { blocked: !blocked } });
+      openConv(phone);
+    };
+  };
+  $$('[data-waconv]').forEach(el => el.onclick = () => openConv(el.dataset.waconv).catch(e => toast(e.message, 'err')));
+  if (WA.open) openConv(WA.open).catch(() => { WA.open = null; });
+
+  // atualiza simulador e conversa aberta enquanto a aba está aberta
+  WA.timer = setInterval(() => {
+    if (S.section !== 'whatsapp') { clearInterval(WA.timer); return; }
+    if (document.activeElement?.id === 'wa-reply' && $('#wa-reply').value) return;
+    renderSim().catch(() => { });
+  }, 5000);
 }

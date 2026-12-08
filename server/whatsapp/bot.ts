@@ -1,0 +1,611 @@
+/**
+ * Corridas pelo WhatsApp — o robô.
+ *
+ * Passageiro: oi → aceita os Termos → envia a localização (ou digita) →
+ * destino → categoria/preço → Pix ou dinheiro → a corrida entra na VAIRO
+ * pelas MESMAS funções do app (createQuotes/createRideFromQuote): preço,
+ * tarifa noturna, Pix do Mercado Pago, despacho, código de embarque.
+ * Os avisos da corrida (aceite, chegada, conclusão…) chegam ao WhatsApp por
+ * um ouvinte das notificações do app.
+ *
+ * Mototaxista: recebe a corrida no app como sempre. Se ninguém estiver
+ * online ou ninguém aceitar a tempo, a VAIRO chama pelo WhatsApp do
+ * cadastro; o botão [Aceitar] passa pelo mesmo aceite atômico do app.
+ */
+import { db } from '../db.ts';
+import { ApiError, hashPassword, haversineM, id, now } from '../util.ts';
+import type { SessionUser } from '../router.ts';
+import {
+  BUSY_STATES, cancelRide, createQuotes, createRideFromQuote, eligibleDrivers, ensureBoardingCode,
+  finalizeRide, getRide, releaseRideForDispatch, rideEvent,
+} from '../rides.ts';
+import { acceptRide } from '../drivers.ts';
+import { recordTermsAcceptance } from '../account.ts';
+import { notify, notifyAdmins, onNotify, sseSend } from '../notify.ts';
+import { availableMethods, driverBalance, getPaymentByRide, isReleasable, syncPayment } from '../payments.ts';
+import { splitCommission } from '../fares.ts';
+import { getSetting, getSettingNum } from '../db.ts';
+import { isSim, waEnabled, waSend, waSetting, type OutMsg } from './api.ts';
+
+// ---------------------------------------------------------------
+// Utilitários
+// ---------------------------------------------------------------
+
+const brl = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
+const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const ACTIVE = ['pending_payment', 'requested', 'accepted', 'in_progress', 'awaiting_confirmation', 'disputed'];
+const SESSION_TTL = 30 * 60_000;
+
+/** DDD + 8 últimos dígitos: casa o número do WhatsApp com o do cadastro (com ou sem o 9). */
+export function phoneKey(p: string | null | undefined): string | null {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+  if (d.length < 10) return null;
+  return d.slice(0, 2) + d.slice(-8);
+}
+/** Número do cadastro → formato do WhatsApp (55 + DDD + número). */
+export function toWaPhone(p: string): string | null {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.length < 10) return null;
+  if (!d.startsWith('55') || d.length <= 11) d = '55' + d;
+  return d;
+}
+
+function say(phone: string, m: OutMsg): void { void waSend(phone, m); }
+function text(phone: string, t: string): void { say(phone, { text: t }); }
+
+// ---------------------------------------------------------------
+// Contatos, contas e sessões
+// ---------------------------------------------------------------
+
+function touchContact(phone: string, name?: string): any {
+  const t = now();
+  db.prepare(`INSERT INTO wa_contacts (phone, name, last_in_at, created_at) VALUES (?,?,?,?)
+    ON CONFLICT(phone) DO UPDATE SET last_in_at = excluded.last_in_at, name = COALESCE(excluded.name, wa_contacts.name)`)
+    .run(phone, name ?? null, t, t);
+  return db.prepare('SELECT * FROM wa_contacts WHERE phone = ?').get(phone);
+}
+
+/** Conta de passageiro do número (criada na primeira corrida). */
+function passengerOf(c: any): SessionUser {
+  let u = c.user_id ? db.prepare('SELECT * FROM users WHERE id = ?').get(c.user_id) as any : null;
+  if (!u) {
+    const uid = id('usr');
+    const display = (c.name || '').trim() || 'Cliente WhatsApp';
+    const digits = String(c.phone).replace(/\D/g, '');
+    db.prepare(`INSERT INTO users (id, role, name, email, phone, password_hash, created_at)
+      VALUES (?, 'passenger', ?, ?, ?, ?, ?)`)
+      .run(uid, display.slice(0, 120), `wa-${digits || uid}@whatsapp.vairo.invalid`,
+        digits ? `+${digits}` : null, hashPassword(id('pw') + id('pw')), now());
+    db.prepare('UPDATE wa_contacts SET user_id = ? WHERE phone = ?').run(uid, c.phone);
+    if (c.terms_at) recordTermsAcceptance(uid);
+    u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+  }
+  return { id: u.id, role: 'passenger', name: u.name, email: u.email, phone: u.phone, cpf: null, photo: null, blocked: u.blocked };
+}
+
+function getSession(phone: string): { state: string; data: any; human: number; updated_at: number } {
+  const s = db.prepare('SELECT * FROM wa_sessions WHERE phone = ?').get(phone) as any;
+  if (!s) return { state: 'inicio', data: {}, human: 0, updated_at: 0 };
+  return { state: s.state, data: s.data ? JSON.parse(s.data) : {}, human: s.human, updated_at: s.updated_at };
+}
+export function setSession(phone: string, state: string, data: any = {}, human?: number): void {
+  db.prepare(`INSERT INTO wa_sessions (phone, state, data, human, updated_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(phone) DO UPDATE SET state = excluded.state, data = excluded.data,
+      human = COALESCE(?, wa_sessions.human), updated_at = excluded.updated_at`)
+    .run(phone, state, JSON.stringify(data), human ?? 0, now(), human ?? null);
+}
+
+function activeRideOf(userId: string): any {
+  return db.prepare(`SELECT * FROM rides WHERE passenger_id = ? AND status IN (${ACTIVE.map(() => '?').join(',')})
+    ORDER BY requested_at DESC LIMIT 1`).get(userId, ...ACTIVE);
+}
+
+// ---------------------------------------------------------------
+// Entrada
+// ---------------------------------------------------------------
+
+export interface Inbound {
+  phone: string;
+  name?: string;
+  waId?: string;
+  type: 'text' | 'location' | 'button' | 'other';
+  text?: string;
+  lat?: number; lng?: number; address?: string;
+  buttonId?: string; buttonTitle?: string;
+}
+
+/** Registra a mensagem recebida; devolve false se for repetida (a Meta reenvia). */
+function logInbound(m: Inbound): boolean {
+  try {
+    db.prepare(`INSERT INTO wa_messages (id, phone, direction, type, body, payload, wa_id, at) VALUES (?,?,?,?,?,?,?,?)`)
+      .run(id('wam'), m.phone, 'in', m.type,
+        m.type === 'location' ? `📍 ${m.lat?.toFixed(5)}, ${m.lng?.toFixed(5)}${m.address ? ' · ' + m.address : ''}`
+          : m.type === 'button' ? `[${m.buttonTitle || m.buttonId}]` : (m.text ?? `[${m.type}]`),
+        JSON.stringify(m).slice(0, 4000), m.waId ?? null, now());
+    return true;
+  } catch (e: any) {
+    if (/UNIQUE/i.test(String(e?.message))) return false;
+    throw e;
+  }
+}
+
+const GREETINGS = /^(oi+|ola|opa|bom dia|boa tarde|boa noite|menu|inicio|comecar|corrida|quero (uma )?corrida|preciso de (uma )?corrida|moto|mototaxi)\b/;
+const HELP = /^(atendente|humano|falar com (um )?atendente|ajuda|suporte)\b/;
+
+/** Processa uma mensagem recebida (webhook da Meta ou simulador). */
+export async function handleInbound(m: Inbound): Promise<void> {
+  if (!logInbound(m)) return;
+  const c = touchContact(m.phone, m.name);
+  if (c.blocked) return;
+
+  // mototaxista respondendo a uma chamada de corrida
+  if (m.buttonId?.startsWith('ACEITAR:')) { await driverAccept(m.phone, m.buttonId.slice(8)); return; }
+
+  const sess = getSession(m.phone);
+  const t = norm(m.text || m.buttonTitle || '');
+  if (sess.human) return;                         // a central está atendendo
+  if (HELP.test(t)) { handoff(m.phone, c, 'pediu um atendente'); return; }
+
+  // Termos (primeira vez)
+  if (!c.terms_at) {
+    if (m.buttonId === 'termos_ok') {
+      db.prepare('UPDATE wa_contacts SET terms_at = ? WHERE phone = ?').run(now(), m.phone);
+      if (c.user_id) recordTermsAcceptance(c.user_id);
+      askOrigin(m.phone);
+      return;
+    }
+    if (m.buttonId === 'termos_nao') {
+      text(m.phone, 'Tudo bem! Sem aceitar os Termos não conseguimos chamar a corrida. Quando quiser, é só mandar *oi*.');
+      setSession(m.phone, 'inicio');
+      return;
+    }
+    const base = (process.env.PUBLIC_URL || getSetting('public_url') || 'https://assis-mototaxi.fly.dev').replace(/\/$/, '');
+    say(m.phone, { buttons: {
+      body: `Olá${c.name ? ', ' + String(c.name).split(' ')[0] : ''}! 🏍️ Aqui é a *VAIRO*, mototáxi de ${getSetting('city_name').split('-')[0].trim()}.\n\n`
+        + `Para chamar sua corrida por aqui, leia e aceite os Termos de Uso (${base}/termos) e a Política de Privacidade (${base}/privacidade). `
+        + 'Usamos seu número e sua localização só para a corrida.',
+      buttons: [{ id: 'termos_ok', title: 'Aceito' }, { id: 'termos_nao', title: 'Agora não' }],
+    } });
+    setSession(m.phone, 'termos');
+    return;
+  }
+
+  const user = passengerOf(c);
+  const ride = activeRideOf(user.id);
+  if (ride) { await duringRide(m, t, user, ride, sess); return; }
+
+  // avaliação depois da corrida
+  if (sess.state === 'avaliacao' && m.buttonId?.startsWith('nota:')) { rate(m.phone, user, sess.data.rideId, Number(m.buttonId.slice(5))); return; }
+
+  // conversa parada há muito tempo, cumprimento ou "cancelar" sem corrida: recomeça
+  const stale = !sess.updated_at || now() - sess.updated_at > SESSION_TTL;
+  if (stale || GREETINGS.test(t) || ['cancelar', 'sair', 'voltar'].includes(t) || sess.state === 'inicio'
+    || sess.state === 'termos' || sess.state === 'avaliacao') {
+    if (['cancelar', 'sair'].includes(t) && !stale) text(m.phone, 'Pedido cancelado. Quando quiser, é só mandar *oi*. 👋');
+    else askOrigin(m.phone);
+    return;
+  }
+
+  try {
+    switch (sess.state) {
+      case 'origem': await pickPlace(m, sess, 'origem'); break;
+      case 'origem_opcoes': await choosePlace(m, sess, 'origem'); break;
+      case 'destino': await pickPlace(m, sess, 'destino'); break;
+      case 'destino_opcoes': await choosePlace(m, sess, 'destino'); break;
+      case 'categoria': await chooseCategory(m, sess, user); break;
+      case 'pagamento': await choosePayment(m, sess, user); break;
+      default: askOrigin(m.phone);
+    }
+  } catch (e: any) {
+    text(m.phone, e instanceof ApiError ? `⚠️ ${e.message}` : '⚠️ Algo deu errado aqui. Tente de novo ou escreva *atendente*.');
+    if (!(e instanceof ApiError)) console.error('[whatsapp] erro na conversa:', e?.message || e);
+  }
+}
+
+// ---------------------------------------------------------------
+// Pedido da corrida
+// ---------------------------------------------------------------
+
+function askOrigin(phone: string): void {
+  say(phone, { location_request: '📍 *Onde você está?*\nToque no botão e envie sua *localização atual* — ou digite o endereço (rua e número, ou um lugar conhecido).' });
+  setSession(phone, 'origem');
+}
+
+function askDest(phone: string, data: any, userId?: string): void {
+  say(phone, { location_request: '🏁 *Para onde vamos?*\nEnvie a localização do destino ou digite o endereço.' });
+  if (userId) {
+    const recent = db.prepare(`SELECT dest_text text, dest_lat lat, dest_lng lng, MAX(requested_at) at FROM rides
+      WHERE passenger_id = ? AND status = 'completed' GROUP BY dest_text ORDER BY at DESC LIMIT 3`).all(userId) as any[];
+    if (recent.length) {
+      data.recent = recent.map(r => ({ text: r.text, lat: r.lat, lng: r.lng }));
+      say(phone, { buttons: { body: 'Ou escolha um destino recente:',
+        buttons: data.recent.map((r: any, i: number) => ({ id: `recent:${i}`, title: r.text.split(',')[0] })) } });
+    }
+  }
+  setSession(phone, 'destino', data);
+}
+
+/** Localização enviada ou endereço digitado. */
+async function pickPlace(m: Inbound, sess: any, which: 'origem' | 'destino'): Promise<void> {
+  const data = sess.data || {};
+  if (which === 'destino' && m.buttonId?.startsWith('recent:')) {
+    const r = data.recent?.[Number(m.buttonId.slice(7))];
+    if (r) { await setPlace(m.phone, data, which, r); return; }
+  }
+  if (m.type === 'location' && Number.isFinite(m.lat) && Number.isFinite(m.lng)) {
+    const { reverseGeocode } = await import('../geo.ts');
+    let label = [m.address].filter(Boolean).join(' ');
+    if (!label) { try { label = (await reverseGeocode(m.lat!, m.lng!)).text; } catch { /* sem nome */ } }
+    await setPlace(m.phone, data, which, { lat: m.lat!, lng: m.lng!, text: label || `Ponto no mapa (${m.lat!.toFixed(5)}, ${m.lng!.toFixed(5)})` });
+    return;
+  }
+  const q = (m.text || '').trim();
+  if (q.length < 3) {
+    text(m.phone, which === 'origem' ? 'Envie sua localização ou digite o endereço de onde você está.' : 'Envie a localização do destino ou digite o endereço.');
+    return;
+  }
+  const { searchAddress } = await import('../geo.ts');
+  const found = (await searchAddress(q)).filter(x => x.in_coverage !== false).slice(0, 8);
+  if (!found.length) {
+    text(m.phone, `Não achei "${q}". Tente com o nome da rua e o número, um lugar conhecido, ou envie a localização pelo 📎.`);
+    return;
+  }
+  data[`${which}_opcoes`] = found.map(x => ({ text: x.text, secondary: x.secondary, lat: x.lat, lng: x.lng, place_id: x.place_id, needs_details: x.needs_details }));
+  say(m.phone, { list: {
+    body: which === 'origem' ? 'Qual destes é o lugar onde você está?' : 'Qual destes é o destino?',
+    button: 'Escolher',
+    rows: found.map((x, i) => ({ id: `opt:${i}`, title: x.text.split(',')[0], description: [x.text.split(',').slice(1).join(',').trim(), x.secondary].filter(Boolean).join(' · ') })),
+  } });
+  setSession(m.phone, `${which}_opcoes`, data);
+}
+
+async function choosePlace(m: Inbound, sess: any, which: 'origem' | 'destino'): Promise<void> {
+  const data = sess.data || {};
+  if (!m.buttonId?.startsWith('opt:')) {        // digitou de novo ou mandou localização
+    setSession(m.phone, which, data);
+    await pickPlace(m, { data }, which);
+    return;
+  }
+  let p = data[`${which}_opcoes`]?.[Number(m.buttonId.slice(4))];
+  if (!p) { text(m.phone, 'Opção inválida. Digite o endereço de novo.'); return; }
+  if (p.needs_details && p.place_id) {
+    const { resolvePlace } = await import('../geo.ts');
+    p = await resolvePlace(p.place_id, undefined, p.text);
+  }
+  await setPlace(m.phone, data, which, { lat: p.lat, lng: p.lng, text: p.text });
+}
+
+async function setPlace(phone: string, data: any, which: 'origem' | 'destino', p: { lat: number; lng: number; text: string }): Promise<void> {
+  const { assertInCoverage } = await import('../geo.ts');
+  assertInCoverage(p, which === 'origem' ? 'embarque' : 'destino');
+  data[which] = { lat: p.lat, lng: p.lng, text: String(p.text).slice(0, 300) };
+  delete data[`${which}_opcoes`];
+  if (which === 'origem') {
+    const c = db.prepare('SELECT user_id FROM wa_contacts WHERE phone = ?').get(phone) as any;
+    text(phone, `✅ Embarque: ${data.origem.text}`);
+    askDest(phone, data, c?.user_id);
+    return;
+  }
+  text(phone, `✅ Destino: ${data.destino.text}`);
+  await offerQuotes(phone, data);
+}
+
+async function offerQuotes(phone: string, data: any): Promise<void> {
+  const c = db.prepare('SELECT * FROM wa_contacts WHERE phone = ?').get(phone) as any;
+  const user = passengerOf(c);
+  const { quotes, rt } = await createQuotes(user.id, data.origem, data.destino);
+  data.quotes = quotes.map((q: any) => ({ id: q.id, label: q.label, price_cents: q.price_cents }));
+  const drivers = eligibleDrivers(data.origem.lat, data.origem.lng).length;
+  const km = (rt.distance_m / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  say(phone, { buttons: {
+    body: `🏍️ *Sua corrida* · ${km} km\n${quotes.map((q: any) => `• ${q.label}: *${brl(q.price_cents)}*`).join('\n')}\n\n`
+      + (drivers ? `${drivers} mototaxista${drivers > 1 ? 's' : ''} online agora.` : 'Vamos chamar os mototaxistas assim que você confirmar.')
+      + '\nEscolha:',
+    buttons: [...quotes.slice(0, 2).map((q: any) => ({ id: `cat:${q.id}`, title: `${q.label} ${brl(q.price_cents)}` })),
+      { id: 'cancelar', title: 'Cancelar' }],
+  } });
+  setSession(phone, 'categoria', data);
+}
+
+async function chooseCategory(m: Inbound, sess: any, user: SessionUser): Promise<void> {
+  const data = sess.data || {};
+  if (m.buttonId === 'cancelar') { text(m.phone, 'Pedido cancelado. Quando quiser, é só mandar *oi*. 👋'); setSession(m.phone, 'inicio'); return; }
+  const q = m.buttonId?.startsWith('cat:') ? data.quotes?.find((x: any) => x.id === m.buttonId!.slice(4)) : null;
+  if (!q) { text(m.phone, 'Toque em uma das opções de corrida acima.'); return; }
+  data.quote_id = q.id;
+  const methods = availableMethods().filter(x => x.enabled && x.method !== 'cartao');
+  if (!methods.length) { text(m.phone, 'No momento não conseguimos receber pagamentos. Escreva *atendente*.'); return; }
+  say(m.phone, { buttons: {
+    body: `💰 ${q.label}: *${brl(q.price_cents)}*\nComo você vai pagar?`,
+    buttons: methods.map(x => ({ id: `pay:${x.method}`, title: x.method === 'pix' ? 'Pix' : 'Dinheiro' })),
+  } });
+  setSession(m.phone, 'pagamento', data);
+}
+
+async function choosePayment(m: Inbound, sess: any, user: SessionUser): Promise<void> {
+  const data = sess.data || {};
+  const method = m.buttonId?.startsWith('pay:') ? m.buttonId.slice(4) : null;
+  if (!method || !['pix', 'dinheiro'].includes(method)) { text(m.phone, 'Toque em *Pix* ou *Dinheiro*.'); return; }
+  let rideId: string;
+  try {
+    rideId = (await createRideFromQuote(user, data.quote_id, method)).rideId;
+  } catch (e: any) {
+    if (e?.code === 'tarifa_mudou' || e?.status === 410) {
+      text(m.phone, 'O preço foi atualizado (horário ou validade). Confira de novo:');
+      await offerQuotes(m.phone, data);
+      return;
+    }
+    throw e;
+  }
+  setSession(m.phone, 'corrida', { rideId });
+  if (method === 'pix') {
+    const p = getPaymentByRide(rideId);
+    const r = getRide(rideId);
+    if (r.status === 'pending_payment' && p) {
+      if (p.pix_qr_base64) say(m.phone, { image: { png_base64: p.pix_qr_base64, caption: `Pix da corrida: ${brl(p.amount_cents)}` } });
+      text(m.phone, `💠 *Pague ${brl(p.amount_cents)} no Pix* para chamarmos o mototaxista.\n\nPix copia e cola:`);
+      if (p.pix_qr_code) text(m.phone, p.pix_qr_code);
+      text(m.phone, 'Assim que o pagamento cair, avisamos aqui e chamamos o mototaxista. Para cancelar, escreva *cancelar*.');
+    }
+  }
+}
+
+// ---------------------------------------------------------------
+// Durante a corrida
+// ---------------------------------------------------------------
+
+async function duringRide(m: Inbound, t: string, user: SessionUser, ride: any, sess: any): Promise<void> {
+  if (t === 'cancelar' || m.buttonId === 'cancelar_corrida') {
+    try {
+      await cancelRide(ride, user, 'Cancelada pelo passageiro (WhatsApp)');
+      text(m.phone, 'Corrida cancelada. Quando quiser, é só mandar *oi*. 👋');
+      setSession(m.phone, 'inicio');
+    } catch (e: any) { text(m.phone, `⚠️ ${e?.message || 'Não foi possível cancelar.'} Se precisar, escreva *atendente*.`); }
+    return;
+  }
+  if (m.buttonId === 'cheguei_bem') {
+    if (ride.status === 'awaiting_confirmation') await finalizeRide(ride.id, 'passenger');
+    return;
+  }
+  if (m.buttonId === 'problema') {
+    if (ride.status === 'awaiting_confirmation') {
+      db.prepare(`UPDATE rides SET status = 'disputed' WHERE id = ? AND status = 'awaiting_confirmation'`).run(ride.id);
+      rideEvent(ride.id, 'disputed', user.id, 'problema informado pelo WhatsApp', 'awaiting_confirmation', 'disputed');
+      db.prepare(`INSERT INTO ride_issues (id, ride_id, user_id, role, kind, description, created_at) VALUES (?,?,?,?,?,?,?)`)
+        .run(id('iss'), ride.id, user.id, 'passenger', 'whatsapp', 'Problema informado pelo WhatsApp', now());
+    }
+    handoff(m.phone, null, `informou um problema na corrida ${ride.id}`);
+    return;
+  }
+  // texto livre com mototaxista designado: vai para o chat da corrida
+  if (ride.driver_id && ['accepted', 'in_progress'].includes(ride.status) && m.type === 'text' && t) {
+    db.prepare('INSERT INTO ride_messages (id, ride_id, sender_id, body, at) VALUES (?,?,?,?,?)')
+      .run(id('msg'), ride.id, user.id, String(m.text).slice(0, 500), now());
+    sseSend(ride.driver_id, 'ride_message', { ride_id: ride.id, sender_name: user.name, body: m.text, at: now() });
+    notify(ride.driver_id, 'chat', `💬 ${user.name.split(' ')[0]}`, { body: String(m.text).slice(0, 500), rideId: ride.id, push: true });
+    return;
+  }
+  const S: Record<string, string> = {
+    pending_payment: 'Aguardando o pagamento do Pix.', requested: 'Procurando mototaxista…',
+    accepted: 'O mototaxista está a caminho.', in_progress: 'Corrida em andamento.',
+    awaiting_confirmation: 'O mototaxista informou que chegou ao destino.', disputed: 'Em análise pela central.',
+  };
+  say(m.phone, { buttons: { body: `Sua corrida: ${S[ride.status] || ride.status}\nPara falar com a central, escreva *atendente*.`,
+    buttons: ['pending_payment', 'requested', 'accepted'].includes(ride.status) ? [{ id: 'cancelar_corrida', title: 'Cancelar corrida' }] : [{ id: 'atendente', title: 'Atendente' }] } });
+}
+
+function rate(phone: string, user: SessionUser, rideId: string, stars: number): void {
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5 || !rideId) return;
+  const r = db.prepare('SELECT * FROM rides WHERE id = ? AND passenger_id = ?').get(rideId, user.id) as any;
+  if (r && r.status === 'completed' && r.driver_id && !db.prepare('SELECT 1 FROM ratings WHERE ride_id = ?').get(rideId)) {
+    db.exec('BEGIN');
+    try {
+      db.prepare(`INSERT INTO ratings (id, ride_id, passenger_id, driver_id, stars, created_at) VALUES (?,?,?,?,?,?)`)
+        .run(id('rat'), rideId, user.id, r.driver_id, stars, now());
+      db.prepare('UPDATE drivers SET rating_sum = rating_sum + ?, rating_count = rating_count + 1 WHERE user_id = ?').run(stars, r.driver_id);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    notify(r.driver_id, 'rating', `Você recebeu ${stars} estrela(s) ⭐`, { rideId });
+  }
+  text(phone, 'Obrigado pela avaliação! 💛 Quando precisar de outra corrida, é só mandar *oi*.');
+  setSession(phone, 'inicio');
+}
+
+/** A central assume a conversa (o robô fica quieto até ela encerrar). */
+function handoff(phone: string, c: any, why: string): void {
+  const sess = getSession(phone);
+  setSession(phone, sess.state, sess.data, 1);
+  text(phone, '👩‍💼 Um atendente da VAIRO vai responder por aqui em instantes.');
+  const name = c?.name || (db.prepare('SELECT name FROM wa_contacts WHERE phone = ?').get(phone) as any)?.name || 'Cliente';
+  notifyAdmins('support', '💬 WhatsApp: cliente aguardando atendente', { body: `${name} ${why}.`, url: '/admin#whatsapp' });
+}
+
+// ---------------------------------------------------------------
+// Avisos da corrida → WhatsApp do passageiro
+// ---------------------------------------------------------------
+
+function rideInfo(r: any): { driver: any; moto: string } {
+  const d = r.driver_id ? db.prepare(`SELECT u.name, d.moto_brand, d.moto_model, d.moto_color, d.moto_plate, d.last_lat, d.last_lng,
+    d.rating_sum, d.rating_count FROM users u JOIN drivers d ON d.user_id = u.id WHERE u.id = ?`).get(r.driver_id) as any : null;
+  return { driver: d, moto: d ? [d.moto_brand, d.moto_model, d.moto_color].filter(Boolean).join(' ') : '' };
+}
+
+function onRideNotice(userId: string, kind: string, title: string, opts: any): void {
+  const c = db.prepare('SELECT phone FROM wa_contacts WHERE user_id = ?').get(userId) as any;
+  if (!c || !opts?.rideId) return;
+  const phone = c.phone;
+  const r = db.prepare('SELECT * FROM rides WHERE id = ?').get(opts.rideId) as any;
+  if (!r) return;
+  switch (kind) {
+    case 'ride_requested':
+      text(phone, `${/pagamento confirmado/i.test(title) ? '✅ *Pix recebido!*\n' : ''}🔎 Procurando mototaxista… Avisamos aqui quando alguém aceitar.\nPara cancelar, escreva *cancelar*.`);
+      break;
+    case 'ride_accepted': {
+      const { driver, moto } = rideInfo(r);
+      const code = ensureBoardingCode(r);
+      const eta = driver?.last_lat != null
+        ? Math.max(1, Math.round(haversineM(driver.last_lat, driver.last_lng, r.origin_lat, r.origin_lng) * 1.3 / (25000 / 60))) : null;
+      const rating = driver?.rating_count ? ` · ⭐ ${(driver.rating_sum / driver.rating_count).toFixed(1)}` : '';
+      text(phone, `🏍️ *${String(driver?.name || 'Seu mototaxista').split(' ')[0]}* aceitou sua corrida!${rating}\n`
+        + `Moto: ${moto || '—'} · placa *${driver?.moto_plate || '—'}*\n`
+        + (eta ? `Chega em cerca de ${eta} min.\n` : '')
+        + `\n🔐 Seu código de embarque: *${code}*\nDiga esse código ao mototaxista quando ele chegar — só embarque depois de conferir a placa.\n\n`
+        + (r.payment_method === 'dinheiro' ? `💵 Pagamento: *${brl(r.price_cents)} em dinheiro* ao mototaxista.` : '✅ Pagamento: já pago no Pix.')
+        + '\nPara mandar recado ao mototaxista, é só escrever aqui.');
+      break;
+    }
+    case 'driver_approaching': case 'driver_arrived': case 'driver_waiting': case 'ride_redispatch':
+    case 'refund': case 'payment_failed': case 'boarding_code_wrong':
+      text(phone, `*${title}*${opts.body ? '\n' + opts.body : ''}`);
+      break;
+    case 'ride_started':
+      text(phone, '✅ Embarque confirmado. Boa viagem! 🏍️');
+      break;
+    case 'confirm_required':
+      say(phone, { buttons: { body: '🏁 O mototaxista informou que vocês chegaram. Está tudo certo?',
+        buttons: [{ id: 'cheguei_bem', title: 'Cheguei bem ✅' }, { id: 'problema', title: 'Tive um problema' }] } });
+      break;
+    case 'ride_completed':
+      say(phone, { list: { body: '🎉 Corrida concluída! Obrigado por viajar com a VAIRO.\nComo foi o mototaxista?', button: 'Avaliar',
+        rows: [5, 4, 3, 2, 1].map(n => ({ id: `nota:${n}`, title: '⭐'.repeat(n), description: ['', 'Ruim', 'Regular', 'Boa', 'Muito boa', 'Excelente'][n] })) } });
+      setSession(phone, 'avaliacao', { rideId: r.id });
+      break;
+    case 'ride_cancelled':
+      text(phone, `❌ *Corrida cancelada.*${opts.body ? '\n' + opts.body : ''}\nQuando quiser, é só mandar *oi*.`);
+      setSession(phone, 'inicio');
+      break;
+    case 'chat':
+      text(phone, `${title}: ${opts.body || ''}`);
+      break;
+    default:
+  }
+}
+
+// ---------------------------------------------------------------
+// Chamar mototaxistas pelo WhatsApp
+// ---------------------------------------------------------------
+
+/** O mototaxista está livre para outra corrida? */
+function driverFree(userId: string): boolean {
+  return !db.prepare(`SELECT 1 FROM rides WHERE driver_id = ? AND status IN (${BUSY_STATES.map(() => '?').join(',')}) LIMIT 1`)
+    .get(userId, ...BUSY_STATES);
+}
+
+/**
+ * Corridas sem aceite: depois de `wa_driver_fallback_s` (ou na hora, se não
+ * há ninguém online no app) chama pelo WhatsApp os mototaxistas aprovados,
+ * livres e sem dívida acima do limite, mais perto primeiro. Uma vez por
+ * corrida e por mototaxista.
+ */
+export function runDriverFallback(t = now()): number {
+  const mode = waSetting('wa_driver_mode');
+  if (mode === 'desligado') return 0;
+  const waitMs = Math.max(0, Number(waSetting('wa_driver_fallback_s')) || 0) * 1000;
+  const max = Math.max(1, Number(waSetting('wa_driver_max')) || 10);
+  const rides = db.prepare(`SELECT * FROM rides r WHERE r.status = 'requested' AND r.driver_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM wa_driver_offers o WHERE o.ride_id = r.id)`).all() as any[];
+  let sent = 0;
+  for (const r of rides) {
+    if (mode === 'whatsapp' && !db.prepare('SELECT 1 FROM wa_contacts WHERE user_id = ?').get(r.passenger_id)) continue;
+    const online = eligibleDrivers(r.origin_lat, r.origin_lng).length;
+    if (online > 0 && t - r.requested_at < waitMs) continue;
+    const debtLimit = getSettingNum('driver_debt_limit_cents');
+    const drivers = (db.prepare(`SELECT d.user_id, u.phone, u.name, d.last_lat, d.last_lng FROM drivers d JOIN users u ON u.id = d.user_id
+      WHERE d.status = 'approved' AND u.blocked = 0 AND u.phone IS NOT NULL AND u.phone <> ''`).all() as any[])
+      .filter(d => toWaPhone(d.phone) && driverFree(d.user_id) && driverBalance(d.user_id).debt_cents <= debtLimit)
+      .map(d => ({ ...d, dist: d.last_lat != null ? haversineM(d.last_lat, d.last_lng, r.origin_lat, r.origin_lng) : Number.MAX_SAFE_INTEGER }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, max);
+    const pax = db.prepare('SELECT name FROM users WHERE id = ?').get(r.passenger_id) as any;
+    // corrida do simulador: as chamadas aos mototaxistas também ficam no simulador
+    const simRide = !!db.prepare(`SELECT 1 FROM wa_contacts WHERE user_id = ? AND phone LIKE 'sim%'`).get(r.passenger_id);
+    if (!simRide && !waEnabled()) continue;    // atendimento desligado: não chama ninguém de verdade
+    const split = splitCommission(r.price_cents, r.commission_pct);
+    const pay = r.payment_method === 'dinheiro' ? `💵 Receber ${brl(r.price_cents)} em DINHEIRO` : '✅ JÁ PAGO no Pix';
+    const maps = `https://maps.google.com/?q=${r.origin_lat},${r.origin_lng}`;
+    for (const d of drivers) {
+      const phone = (simRide ? 'sim' : '') + toWaPhone(d.phone)!;
+      try {
+        db.prepare(`INSERT INTO wa_driver_offers (ride_id, driver_id, phone, sent_at) VALUES (?,?,?,?)`).run(r.id, d.user_id, phone, t);
+      } catch { continue; }                     // já chamado
+      const windowOpen = !!db.prepare('SELECT 1 FROM wa_contacts WHERE phone = ? AND last_in_at > ?').get(phone, t - 24 * 3600_000);
+      const name = String(pax?.name || 'Cliente').split(' ')[0];
+      if (windowOpen || isSim(phone)) {
+        say(phone, { buttons: {
+          body: `🏍️ *Nova corrida VAIRO*\n👤 Cliente: ${name}\n📍 Embarque: ${r.origin_text}\n${maps}\n🏁 Destino: ${r.dest_text}\n`
+            + `${pay}\nVocê recebe: ${brl(split.driver_cents)}`,
+          buttons: [{ id: `ACEITAR:${r.id}`, title: 'Aceitar corrida' }],
+        } });
+      } else {
+        const tpl = waSetting('wa_driver_template');
+        if (!tpl) { db.prepare(`UPDATE wa_driver_offers SET status = 'falhou' WHERE ride_id = ? AND driver_id = ?`).run(r.id, d.user_id); continue; }
+        say(phone, { template: { name: tpl, lang: waSetting('wa_template_lang'),
+          params: [name, r.origin_text, r.dest_text, pay, brl(split.driver_cents)], buttons: [`ACEITAR:${r.id}`] } });
+      }
+      sent++;
+    }
+    if (drivers.length) rideEvent(r.id, 'whatsapp_drivers', undefined, `${drivers.length} mototaxista(s) chamados pelo WhatsApp`);
+  }
+  return sent;
+}
+
+/** [Aceitar] tocado no WhatsApp: mesmo aceite atômico do app. */
+async function driverAccept(phone: string, rideId: string): Promise<void> {
+  const key = phoneKey(phone);
+  const drv = key ? (db.prepare(`SELECT u.id, u.name, u.phone FROM users u JOIN drivers d ON d.user_id = u.id
+    WHERE u.role = 'driver'`).all() as any[]).find(u => phoneKey(u.phone) === key) : null;
+  if (!drv) { text(phone, 'Este número não está no cadastro de mototaxistas da VAIRO.'); return; }
+  try {
+    await acceptRide({ id: drv.id, name: drv.name }, rideId, { viaWhatsapp: true });
+  } catch (e: any) {
+    db.prepare(`UPDATE wa_driver_offers SET status = 'tarde' WHERE ride_id = ? AND driver_id = ?`).run(rideId, drv.id);
+    text(phone, /já foi aceita/i.test(e?.message || '') ? 'Outro mototaxista já pegou esta corrida. 👍 Fique de olho nas próximas!'
+      : `⚠️ ${e?.message || 'Não foi possível aceitar.'}`);
+    return;
+  }
+  db.prepare(`UPDATE wa_driver_offers SET status = 'aceita' WHERE ride_id = ? AND driver_id = ?`).run(rideId, drv.id);
+  const r = getRide(rideId);
+  const pax = db.prepare('SELECT name, phone FROM users WHERE id = ?').get(r.passenger_id) as any;
+  const base = (process.env.PUBLIC_URL || 'https://assis-mototaxi.fly.dev').replace(/\/$/, '');
+  text(phone, `✅ *A corrida é sua!*\n👤 ${String(pax?.name || 'Cliente').split(' ')[0]}\n📍 ${r.origin_text}\n🏁 ${r.dest_text}\n`
+    + (r.payment_method === 'dinheiro' ? `💵 Receber ${brl(r.price_cents)} em dinheiro` : '✅ Já pago no Pix')
+    + `\n\nAbra o app para ir até o cliente, confirmar a chegada e digitar o *código de embarque* que ele vai te dizer: ${base}/motorista`);
+  say(phone, { location: { lat: r.origin_lat, lng: r.origin_lng, name: 'Embarque do cliente', address: r.origin_text } });
+}
+
+/**
+ * Pix das corridas do WhatsApp: o passageiro não tem o app aberto para
+ * conferir o pagamento, então a VAIRO pergunta ao Mercado Pago (além do
+ * aviso automático do webhook). Pagou: libera a corrida para os mototaxistas.
+ */
+export async function syncWhatsappPix(): Promise<number> {
+  const rows = db.prepare(`SELECT r.id FROM rides r JOIN wa_contacts c ON c.user_id = r.passenger_id
+    WHERE r.status = 'pending_payment'`).all() as any[];
+  let released = 0;
+  for (const { id: rid } of rows) {
+    try {
+      const p = getPaymentByRide(rid);
+      if (!p || p.test_mode || !['criado', 'aguardando_pagamento'].includes(p.status)) continue;
+      const fresh = await syncPayment(p);
+      if (isReleasable(fresh) && releaseRideForDispatch(rid) >= 0) released++;
+    } catch (e: any) { console.error(`[whatsapp] Pix da corrida ${rid}:`, e?.message || e); }
+  }
+  return released;
+}
+
+// ---------------------------------------------------------------
+// Ligação com o app
+// ---------------------------------------------------------------
+
+let _started = false;
+export function startWhatsapp(): void {
+  if (_started) return;
+  _started = true;
+  onNotify(onRideNotice);
+  const timer = setInterval(() => {
+    try { runDriverFallback(); } catch (e: any) { console.error('[whatsapp] chamada de mototaxistas:', e?.message || e); }
+    syncWhatsappPix().catch(() => { });
+  }, 10_000);
+  timer.unref();
+}

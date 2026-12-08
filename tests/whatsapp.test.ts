@@ -1,0 +1,314 @@
+/**
+ * Corridas pelo WhatsApp (API oficial da Meta): webhook (verificação e
+ * assinatura), conversa completa pelo simulador da central, Pix e dinheiro,
+ * chamada dos mototaxistas pelo WhatsApp, aceite atômico, atendimento humano
+ * e acesso restrito à central. Nada sai para a Meta (números "sim…").
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import crypto from 'node:crypto';
+
+process.env.GEO_OFFLINE = '1';
+process.env.ADMIN_EMAIL = 'dono-wa@teste.com';
+process.env.ADMIN_PASSWORD = 'senha-admin-wa-teste';
+process.env.SESSION_SECRET = 'segredo-de-teste-whatsapp';
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assis-wa-'));
+
+const { start } = await import('../server/index.ts');
+const dbMod = await import('../server/db.ts');
+const bot = await import('../server/whatsapp/bot.ts');
+const pay = await import('../server/payments.ts');
+const rides = await import('../server/rides.ts');
+const db = { prepare: (sql: string) => dbMod.db.prepare(sql) };
+
+let base = '';
+let close: () => Promise<void>;
+
+function actor() {
+  let cookie = '';
+  return {
+    async req(method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
+      const r = await fetch(base + p, {
+        method,
+        headers: {
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...headers,
+        },
+        body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      });
+      for (const c of r.headers.getSetCookie?.() ?? []) {
+        const m = /^amt_session=([^;]*)/.exec(c);
+        if (m) cookie = m[1] ? `amt_session=${m[1]}` : '';
+      }
+      const ct = r.headers.get('content-type') || '';
+      let data: any = {};
+      if (ct.includes('json')) { try { data = await r.json(); } catch { } } else { data = await r.text(); }
+      return { status: r.status, data };
+    },
+  };
+}
+const fakeDoc = () => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3996, 7)]).toString('base64')}`;
+const uid = (email: string) => (db.prepare('SELECT id FROM users WHERE email = ?').get(email) as any).id as string;
+
+const adm = actor(), drvA = actor(), drvB = actor(), pax = actor();
+let drvAId = '', drvBId = '';
+
+async function registerDriver(a: ReturnType<typeof actor>, email: string, cpf: string, plate: string, phone: string, online: boolean) {
+  await a.req('POST', '/api/auth/register', {
+    role: 'driver', accept_terms: true, name: `${email[0].toUpperCase()}${email.split('@')[0].slice(1)} Moto`, cpf, phone, email, password: 'senha12345',
+  });
+  await a.req('POST', '/api/driver/apply', {
+    birth_date: '1990-01-01', cnh_expiry: '2031-01-01', decl_cat_a_ear: true, address: 'Rua A, 10', moto_plate: plate,
+    moto_brand: 'Honda', moto_model: 'CG 160', moto_year: '2022', moto_color: 'Preta',
+    documents: { cnh: fakeDoc(), crlv: fakeDoc(), selfie: fakeDoc() },
+  });
+  const id = uid(email);
+  assert.equal((await adm.req('POST', `/api/admin/drivers/${id}/review`, { action: 'approve' })).status, 200);
+  await a.req('POST', '/api/driver/location', { lat: -24.4150, lng: -53.5210, accuracy_m: 10 });
+  if (online) await a.req('POST', '/api/driver/online', { online: true });
+  return id;
+}
+
+const ORIG = { lat: -24.4156, lng: -53.5216 }, DEST = { lat: -24.4060, lng: -53.5150 };
+
+/** Uma mensagem do "cliente" no simulador; devolve as mensagens do robô que vieram depois. */
+async function sim(phone: string, msg: any) {
+  const before = (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE phone = ?`).get('sim55' + phone) as any).c;
+  const r = await adm.req('POST', '/api/admin/whatsapp/simulate', { phone, ...msg });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return (db.prepare(`SELECT * FROM wa_messages WHERE phone = ? ORDER BY at, rowid`).all('sim55' + phone) as any[])
+    .slice(before).filter(m => m.direction === 'out').map(m => ({ ...m, payload: JSON.parse(m.payload || '{}') }));
+}
+const buttonsOf = (out: any[]) => out.flatMap(m => m.payload.buttons?.buttons || []);
+const bodies = (out: any[]) => out.map(m => m.body).join('\n');
+const contactUser = (phone: string) => (db.prepare('SELECT user_id FROM wa_contacts WHERE phone = ?').get('sim55' + phone) as any)?.user_id;
+
+/** Conversa até a escolha da forma de pagamento. Devolve os botões de pagamento. */
+async function orderUntilPayment(phone: string) {
+  let out = await sim(phone, { text: 'oi', name: 'Maria Cliente' });
+  assert.deepEqual(buttonsOf(out).map((b: any) => b.id), ['termos_ok', 'termos_nao']);
+  out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
+  assert.equal(out[0].type, 'location_request');
+  out = await sim(phone, { ...ORIG, address: 'Praça Central' });
+  assert.match(bodies(out), /Embarque: Praça Central/);
+  out = await sim(phone, { ...DEST, address: 'Rodoviária' });
+  assert.match(bodies(out), /Destino: Rodoviária/);
+  const cats = buttonsOf(out).filter((b: any) => b.id.startsWith('cat:'));
+  assert.ok(cats.length >= 1, 'tem categoria');
+  out = await sim(phone, { button_id: cats[0].id, button_title: cats[0].title });
+  return buttonsOf(out).map((b: any) => b.id);
+}
+
+before(async () => {
+  const s = await start({ port: 0, quiet: true, dbPath: path.join(process.env.DATA_DIR!, 'wa.db') });
+  base = `http://127.0.0.1:${s.port}`;
+  close = s.close;
+  await adm.req('POST', '/api/auth/login', { email: 'dono-wa@teste.com', password: 'senha-admin-wa-teste' });
+  drvAId = await registerDriver(drvA, 'zeca@wa.test', '52998224725', 'AAA1A11', '(44) 98888-0001', true);
+  drvBId = await registerDriver(drvB, 'tiao@wa.test', '11144477735', 'BBB2B22', '(44) 98888-0002', false);
+  await pax.req('POST', '/api/auth/register', { role: 'passenger', accept_terms: true, name: 'Pax App', phone: '(44) 90000-7777', email: 'pax@wa.test', password: 'senha12345' });
+});
+after(async () => { await close(); });
+
+test('webhook: verificação da Meta só com o token combinado', async () => {
+  dbMod.setCredential('WA_VERIFY_TOKEN', 'combinado-123', uid('dono-wa@teste.com'));
+  const ok = await adm.req('GET', '/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=combinado-123&hub.challenge=987');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data, '987');
+  const bad = await adm.req('GET', '/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=errado&hub.challenge=987');
+  assert.equal(bad.status, 403);
+});
+
+test('webhook: sem assinatura válida é recusado; com assinatura, ignora enquanto desligado', async () => {
+  const body = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ from: '5544911112222', id: 'wamid.X1', type: 'text', text: { body: 'oi' } }] } }] }] });
+  assert.equal((await adm.req('POST', '/api/webhooks/whatsapp', body)).status, 401);   // sem segredo configurado
+  dbMod.setCredential('WA_APP_SECRET', 'segredo-app', uid('dono-wa@teste.com'));
+  assert.equal((await adm.req('POST', '/api/webhooks/whatsapp', body, { 'X-Hub-Signature-256': 'sha256=00' })).status, 401);
+  const sig = 'sha256=' + crypto.createHmac('sha256', 'segredo-app').update(body).digest('hex');
+  assert.equal((await adm.req('POST', '/api/webhooks/whatsapp', body, { 'X-Hub-Signature-256': sig })).status, 200);
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal((db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE phone = '5544911112222'`).get() as any).c, 0, 'desligado: não processa');
+});
+
+test('webhook: converte texto, localização, botões e status', () => {
+  // importa a função pura via rotas
+  return import('../server/whatsapp/routes.ts').then(({ parseWebhook }) => {
+    const got = parseWebhook({ entry: [{ changes: [{ value: {
+      contacts: [{ wa_id: '5544900000001', profile: { name: 'Joana' } }],
+      messages: [
+        { from: '5544900000001', id: 'a', type: 'text', text: { body: 'oi' } },
+        { from: '5544900000001', id: 'b', type: 'location', location: { latitude: -24.4, longitude: -53.5, name: 'Casa' } },
+        { from: '5544900000001', id: 'c', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'pay:pix', title: 'Pix' } } },
+        { from: '5544900000001', id: 'd', type: 'button', button: { payload: 'ACEITAR:ride_1', text: 'Aceitar' } },
+      ] } }] }] });
+    assert.equal(got.length, 4);
+    assert.equal(got[0].name, 'Joana');
+    assert.equal(got[1].type, 'location');
+    assert.equal(got[1].lat, -24.4);
+    assert.equal(got[2].buttonId, 'pay:pix');
+    assert.equal(got[3].buttonId, 'ACEITAR:ride_1');
+  });
+});
+
+test('central: só administrador acessa o WhatsApp e o simulador', async () => {
+  assert.equal((await pax.req('GET', '/api/admin/whatsapp')).status, 403);
+  assert.equal((await pax.req('POST', '/api/admin/whatsapp/simulate', { phone: '44911110000', text: 'oi' })).status, 403);
+  assert.equal((await drvA.req('GET', '/api/admin/whatsapp')).status, 403);
+  const r = await adm.req('GET', '/api/admin/whatsapp');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.credentials.WA_APP_SECRET.filled, true);
+  assert.ok(!JSON.stringify(r.data).includes('segredo-app'), 'segredo não volta inteiro');
+  assert.match(r.data.webhook_url, /\/api\/webhooks\/whatsapp$/);
+  // ligar sem número e token: recusado
+  assert.equal((await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_enabled: '1' } })).status, 400);
+  assert.equal((await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_driver_mode: 'qualquer' } })).status, 400);
+});
+
+test('pagamento pelo WhatsApp: só Pix e dinheiro (cartão desligado)', async () => {
+  const ids = await orderUntilPayment('44911110001');
+  assert.ok(ids.includes('pay:dinheiro'));
+  assert.ok(!ids.some(i => i.includes('cartao')), 'cartão não aparece');
+  await sim('44911110001', { text: 'cancelar' });
+});
+
+test('corrida em dinheiro: passa pelo app, mototaxista aceita no app e o cliente recebe tudo no WhatsApp', async () => {
+  const phone = '44911110002';
+  await orderUntilPayment(phone);
+  const out = await sim(phone, { button_id: 'pay:dinheiro', button_title: 'Dinheiro' });
+  const userId = contactUser(phone);
+  const ride = db.prepare('SELECT * FROM rides WHERE passenger_id = ? ORDER BY requested_at DESC').get(userId) as any;
+  assert.equal(ride.status, 'requested', 'corrida criada no app, procurando mototaxista');
+  assert.equal(ride.payment_method, 'dinheiro');
+  assert.match(bodies(out), /Procurando|procurando|mototaxista/i);
+
+  // mototaxista online aceita pelo APP
+  assert.equal((await drvA.req('POST', `/api/driver/rides/${ride.id}/accept`)).status, 200);
+  await new Promise(r => setTimeout(r, 30));
+  const msgs = db.prepare(`SELECT body FROM wa_messages WHERE phone = ? AND direction = 'out'`).all('sim55' + phone) as any[];
+  const all = msgs.map(m => m.body).join('\n');
+  const code = (db.prepare('SELECT boarding_code FROM rides WHERE id = ?').get(ride.id) as any).boarding_code;
+  assert.match(all, /zeca/i, 'nome do mototaxista');
+  assert.match(all, /AAA1A11/, 'placa');
+  assert.ok(code && all.includes(code), 'código de embarque enviado ao cliente');
+
+  // mensagem livre do cliente vai para o chat da corrida
+  await sim(phone, { text: 'estou de camiseta azul' });
+  assert.ok(db.prepare('SELECT 1 FROM ride_messages WHERE ride_id = ? AND body = ?').get(ride.id, 'estou de camiseta azul'));
+
+  // chegada, embarque com código, fim
+  assert.equal((await drvA.req('POST', `/api/driver/rides/${ride.id}/arrived`)).status, 200);
+  assert.equal((await drvA.req('POST', `/api/driver/rides/${ride.id}/start`, { code })).status, 200);
+  assert.equal((await drvA.req('POST', `/api/driver/rides/${ride.id}/complete`)).status, 200);
+  let st = (db.prepare('SELECT status FROM rides WHERE id = ?').get(ride.id) as any).status;
+  if (st === 'awaiting_confirmation') {
+    const last = await sim(phone, { button_id: 'cheguei_bem', button_title: 'Cheguei bem' });
+    void last;
+    st = (db.prepare('SELECT status FROM rides WHERE id = ?').get(ride.id) as any).status;
+  }
+  assert.equal(st, 'completed');
+  // avaliação
+  const sess = db.prepare('SELECT state FROM wa_sessions WHERE phone = ?').get('sim55' + phone) as any;
+  assert.equal(sess.state, 'avaliacao');
+  await sim(phone, { button_id: 'nota:5', button_title: '5' });
+  assert.ok(db.prepare('SELECT 1 FROM ratings WHERE ride_id = ? AND stars = 5').get(ride.id));
+});
+
+test('Pix: corrida só vai para os mototaxistas depois do pagamento', async () => {
+  const phone = '44911110003';
+  const ids = await orderUntilPayment(phone);
+  if (!ids.includes('pay:pix')) return;      // Pix desligado neste ambiente
+  const out = await sim(phone, { button_id: 'pay:pix', button_title: 'Pix' });
+  const ride = db.prepare('SELECT * FROM rides WHERE passenger_id = ? ORDER BY requested_at DESC').get(contactUser(phone)) as any;
+  assert.equal(ride.payment_method, 'pix');
+  assert.equal(ride.status, 'pending_payment');
+  assert.match(bodies(out), /Pague .* no Pix/);
+  // provedor confirma (modo de teste)
+  const p = pay.getPaymentByRide(ride.id)!;
+  pay.applyPaymentStatus(p, 'pago');
+  rides.releaseRideForDispatch(ride.id);
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal((db.prepare('SELECT status FROM rides WHERE id = ?').get(ride.id) as any).status, 'requested');
+  const msgs = (db.prepare(`SELECT body FROM wa_messages WHERE phone = ? AND direction = 'out'`).all('sim55' + phone) as any[]).map(m => m.body).join('\n');
+  assert.match(msgs, /Pix recebido/i);
+  await sim(phone, { text: 'cancelar' });
+  assert.equal((db.prepare('SELECT status FROM rides WHERE id = ?').get(ride.id) as any).status, 'cancelled');
+});
+
+test('ninguém aceita no app: chama pelo WhatsApp do mototaxista, com nome, endereço e pagamento; só um leva', async () => {
+  // A fica ocupado/offline: deixa só o B (offline no app) e o A também offline
+  await drvA.req('POST', '/api/driver/online', { online: false });
+  const phone = '44911110004';
+  await orderUntilPayment(phone);
+  await sim(phone, { button_id: 'pay:dinheiro', button_title: 'Dinheiro' });
+  const ride = db.prepare('SELECT * FROM rides WHERE passenger_id = ? ORDER BY requested_at DESC').get(contactUser(phone)) as any;
+  assert.equal(ride.status, 'requested');
+
+  const sent = bot.runDriverFallback();          // ninguém online no app: chama na hora
+  assert.equal(sent, 2);
+  const offers = db.prepare('SELECT * FROM wa_driver_offers WHERE ride_id = ?').all(ride.id) as any[];
+  assert.equal(offers.length, 2);
+  assert.ok(offers.every(o => o.phone.startsWith('sim')), 'corrida do simulador: chamadas também simuladas');
+  const call = db.prepare(`SELECT * FROM wa_messages WHERE phone = ? AND direction = 'out' ORDER BY at DESC`).get(offers.find(o => o.driver_id === drvBId)!.phone) as any;
+  assert.match(call.body, /Maria/, 'nome da cliente');
+  assert.match(call.body, /Praça Central/, 'endereço de embarque');
+  assert.match(call.body, /maps\.google\.com/, 'localização');
+  assert.match(call.body, /Rodoviária/, 'destino');
+  assert.match(call.body, /DINHEIRO/, 'avisa que é para receber em dinheiro');
+  assert.equal(bot.runDriverFallback(), 0, 'não chama de novo');
+
+  // B aceita pelo WhatsApp; A toca depois e chega tarde
+  const phoneB = offers.find(o => o.driver_id === drvBId)!.phone.slice(5);
+  const phoneA = offers.find(o => o.driver_id === drvAId)!.phone.slice(5);
+  const okB = await sim(phoneB, { button_id: `ACEITAR:${ride.id}`, button_title: 'Aceitar corrida' });
+  assert.match(bodies(okB), /A corrida é sua/);
+  const r2 = db.prepare('SELECT * FROM rides WHERE id = ?').get(ride.id) as any;
+  assert.equal(r2.status, 'accepted');
+  assert.equal(r2.driver_id, drvBId);
+  const lateA = await sim(phoneA, { button_id: `ACEITAR:${ride.id}`, button_title: 'Aceitar corrida' });
+  assert.match(bodies(lateA), /Outro mototaxista já pegou/);
+  assert.equal((db.prepare('SELECT driver_id FROM rides WHERE id = ?').get(ride.id) as any).driver_id, drvBId);
+  // cliente avisado
+  const cli = (db.prepare(`SELECT body FROM wa_messages WHERE phone = ? AND direction = 'out'`).all('sim55' + phone) as any[]).map(m => m.body).join('\n');
+  assert.match(cli, /tiao/i);
+  await drvB.req('POST', `/api/driver/rides/${ride.id}/cancel`, { reason: 'teste' });
+});
+
+test('número que não é de mototaxista não aceita corrida', async () => {
+  const out = await sim('44933330000', { button_id: 'ACEITAR:ride_qualquer', button_title: 'Aceitar corrida' });
+  assert.match(bodies(out), /não está no cadastro/);
+});
+
+test('atendente: a central assume, responde e devolve ao robô', async () => {
+  const phone = '44911110005';
+  await sim(phone, { text: 'oi', name: 'Carla' });
+  await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
+  const out = await sim(phone, { text: 'atendente' });
+  assert.match(bodies(out), /atendente da VAIRO/);
+  assert.equal((db.prepare('SELECT human FROM wa_sessions WHERE phone = ?').get('sim55' + phone) as any).human, 1);
+  // robô quieto
+  assert.equal((await sim(phone, { text: 'alô?' })).length, 0);
+  const send = await adm.req('POST', `/api/admin/whatsapp/conversations/sim55${phone}/send`, { text: 'Olá Carla, em que posso ajudar?' });
+  assert.equal(send.status, 200);
+  const conv = await adm.req('GET', `/api/admin/whatsapp/conversations/sim55${phone}`);
+  assert.ok(conv.data.messages.some((m: any) => m.body === 'Olá Carla, em que posso ajudar?' && m.by_user));
+  assert.equal((await adm.req('POST', `/api/admin/whatsapp/conversations/sim55${phone}/resolve`)).status, 200);
+  const back = await sim(phone, { text: 'oi' });
+  assert.ok(back.length > 0, 'robô voltou');
+  const list = await adm.req('GET', '/api/admin/whatsapp');
+  assert.ok(list.data.conversations.some((c: any) => c.phone === 'sim55' + phone));
+});
+
+test('atendimento desligado: corrida do app não chama mototaxista de verdade pelo WhatsApp', async () => {
+  assert.equal((await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_driver_mode: 'todas', wa_driver_fallback_s: '0' } })).status, 200);
+  const q = await pax.req('POST', '/api/quotes', { origin: { ...ORIG, text: 'Praça' }, dest: { ...DEST, text: 'Rodoviária' } });
+  assert.equal(q.status, 200, JSON.stringify(q.data));
+  const r = await pax.req('POST', '/api/rides', { quote_id: q.data.quotes[0].id, payment_method: 'dinheiro' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  bot.runDriverFallback();
+  assert.equal((db.prepare('SELECT COUNT(*) c FROM wa_driver_offers WHERE ride_id = ?').get(r.data.ride.id) as any).c, 0);
+  await pax.req('POST', `/api/rides/${r.data.ride.id}/cancel`, { reason: 'teste' });
+});

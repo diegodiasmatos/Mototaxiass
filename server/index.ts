@@ -22,6 +22,9 @@ import { photoRoutes, migrateLegacyPhotos } from './photos.ts';
 import { empresasRoutes } from './empresas/routes.ts';
 import { initEmpresasDb } from './empresas/schema.ts';
 import { empAccess } from './empresas/core.ts';
+import { whatsappRoutes } from './whatsapp/routes.ts';
+import { initWhatsappDb } from './whatsapp/schema.ts';
+import { startWhatsapp } from './whatsapp/bot.ts';
 import { startMaintenance } from './maintenance.ts';
 import { sseConnect } from './notify.ts';
 import { appVersion, injectSwVersion, injectHtmlVersion } from './version.ts';
@@ -185,7 +188,7 @@ function bootstrapAdmin(): void {
 }
 
 const ALL_ROUTES: Route[] = [
-  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes,
+  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes, ...whatsappRoutes,
 ];
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -324,6 +327,9 @@ export async function start(opts: StartOptions = {}): Promise<{ server: http.Ser
   initDb(opts.dbPath);
   // VAIRO Empresas: tabelas próprias (emp_*), fora das migrações do app
   initEmpresasDb();
+  // Corridas pelo WhatsApp: tabelas próprias (wa_*), avisos e chamada de mototaxistas
+  initWhatsappDb();
+  startWhatsapp();
   bootstrapAdmin();
   // fotos antigas (base64 dentro do banco) passam para arquivos
   try { migrateLegacyPhotos(); } catch (e: any) { console.error('[fotos]', e?.message); }
