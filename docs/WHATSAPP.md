@@ -72,7 +72,10 @@ Precisa só para mototaxistas que não falaram com a VAIRO nas últimas 24 h
   Destino: {{3}}
   {{4}}
   Você recebe: {{5}}
+
+  Toque em Aceitar corrida para pegar. O primeiro que aceitar leva.
   ```
+  (A Meta recusa modelo que começa ou termina com variável: por isso a última frase.)
 - Botão: **Resposta rápida** → "Aceitar corrida".
 
 Enquanto o modelo não for aprovado, só são chamados os mototaxistas que
