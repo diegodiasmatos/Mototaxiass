@@ -131,6 +131,7 @@ function logInbound(m: Inbound): boolean {
 }
 
 const GREETINGS = /^(oi+|ola|opa|bom dia|boa tarde|boa noite|menu|inicio|comecar|corrida|quero (uma )?corrida|preciso de (uma )?corrida|moto|mototaxi)\b/;
+const IDLE_HINT = '🏍️ Quer chamar uma corrida? Mande *oi*.\nPara falar com a central, escreva *atendente*.';
 const HELP = /^(atendente|humano|falar com (um )?atendente|ajuda|suporte)\b/;
 
 /** Processa uma mensagem recebida (webhook da Meta ou simulador). */
@@ -178,12 +179,25 @@ export async function handleInbound(m: Inbound): Promise<void> {
   // avaliação depois da corrida
   if (sess.state === 'avaliacao' && m.buttonId?.startsWith('nota:')) { rate(m.phone, user, sess.data.rideId, Number(m.buttonId.slice(5))); return; }
 
-  // conversa parada há muito tempo, cumprimento ou "cancelar" sem corrida: recomeça
+  // cumprimento ou pedido de corrida: (re)começa o pedido
+  if (GREETINGS.test(t)) { askOrigin(m.phone); return; }
+
   const stale = !sess.updated_at || now() - sess.updated_at > SESSION_TTL;
-  if (stale || GREETINGS.test(t) || ['cancelar', 'sair', 'voltar'].includes(t) || sess.state === 'inicio'
-    || sess.state === 'termos' || sess.state === 'avaliacao') {
-    if (['cancelar', 'sair'].includes(t) && !stale) text(m.phone, 'Pedido cancelado. Quando quiser, é só mandar *oi*. 👋');
-    else askOrigin(m.phone);
+  const idle = stale || sess.state === 'inicio' || sess.state === 'termos' || sess.state === 'avaliacao';
+
+  if (['cancelar', 'sair', 'voltar'].includes(t)) {
+    if (!idle) text(m.phone, 'Pedido cancelado. Quando quiser, é só mandar *oi*. 👋');
+    else text(m.phone, IDLE_HINT);
+    setSession(m.phone, 'inicio');
+    return;
+  }
+
+  // sem pedido em andamento: localização enviada já vale como embarque;
+  // qualquer outra coisa ("?", "ok", figurinha…) não recomeça o pedido sozinha
+  if (idle) {
+    if (m.type === 'location') { setSession(m.phone, 'origem'); await pickPlace(m, { data: {} }, 'origem'); return; }
+    text(m.phone, IDLE_HINT);
+    setSession(m.phone, 'inicio');
     return;
   }
 

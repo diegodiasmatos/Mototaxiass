@@ -312,3 +312,26 @@ test('atendimento desligado: corrida do app não chama mototaxista de verdade pe
   assert.equal((db.prepare('SELECT COUNT(*) c FROM wa_driver_offers WHERE ride_id = ?').get(r.data.ride.id) as any).c, 0);
   await pax.req('POST', `/api/rides/${r.data.ride.id}/cancel`, { reason: 'teste' });
 });
+
+test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" recebem a dica', async () => {
+  const phone = '44911110009';
+  let out = await sim(phone, { text: 'oi', name: 'Ana Cliente' });
+  out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
+  assert.equal(out[0].type, 'location_request');
+  out = await sim(phone, { text: 'cancelar' });
+  assert.match(bodies(out), /Pedido cancelado/);
+
+  for (const t of ['?', 'ok', 'obrigado']) {
+    out = await sim(phone, { text: t });
+    assert.ok(!out.some(m => m.type === 'location_request'), `"${t}" não pede localização`);
+    assert.match(bodies(out), /Mande \*oi\*/);
+  }
+
+  out = await sim(phone, { text: 'bom dia' });
+  assert.equal(out[0].type, 'location_request', 'cumprimento recomeça');
+  await sim(phone, { text: 'cancelar' });
+
+  out = await sim(phone, { ...ORIG, address: 'Praça Central' });
+  assert.match(bodies(out), /Embarque: Praça Central/, 'localização já vale como embarque');
+  await sim(phone, { text: 'cancelar' });
+});
