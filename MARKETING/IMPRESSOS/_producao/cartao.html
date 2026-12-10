@@ -17,9 +17,13 @@ html, body { width: 1134px; height: 661px; overflow: hidden; background: #090909
 .tile img { width: 68%; height: 68%; }
 .word { font-weight: 900; font-size: 74px; letter-spacing: .15em; line-height: 1; }
 .word small { display: block; font-size: 27px; letter-spacing: .32em; color: #e7ff00; margin-top: 8px; font-weight: 900; }
-.tag { font-size: 41px; font-weight: 900; letter-spacing: -.02em; line-height: 1.12; }
+.tag { font-size: 37px; font-weight: 900; letter-spacing: -.02em; line-height: 1.12; }
 .tag b { color: #e7ff00; }
-.info { display: grid; gap: 9px; font-size: 25px; font-weight: 700; color: #e6e6ea; line-height: 1.15; }
+.info { display: grid; gap: 8px; font-size: 24px; font-weight: 700; color: #e6e6ea; line-height: 1.15; }
+.wa { display: inline-flex; align-items: center; gap: 14px; padding: 8px 22px 8px 16px; border-radius: 20px; background: #0f1a08; border: 3px solid #85df01; box-shadow: 0 0 34px rgba(133,223,1,.45); justify-self: start; }
+.wa .ic { font-size: 40px; line-height: 1; }
+.wa .t { font-size: 18px; font-weight: 900; letter-spacing: .08em; color: #a6f12a; text-transform: uppercase; line-height: 1; }
+.wa .n { font-size: 42px; font-weight: 900; letter-spacing: -.02em; color: #fff; line-height: 1.05; white-space: nowrap; }
 .info b { color: #e7ff00; font-weight: 900; }
 .right { display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .qrbox { width: 100%; border-radius: 26px; background: linear-gradient(180deg, #f2ff3d, #cfe400); padding: 14px 14px 12px; text-align: center; color: #000; box-shadow: 0 0 50px rgba(220,243,2,.5); }
@@ -34,9 +38,8 @@ html, body { width: 1134px; height: 661px; overflow: hidden; background: #090909
     <div class="brand"><div class="tile"><img src="logo.svg" alt=""></div><div class="word">VAIRO<small>MOTOTÁXI</small></div></div>
     <div class="tag">Peça seu mototáxi<br>pelo <b>celular</b> em Assis Chateaubriand</div>
     <div class="info">
-      <div>🌐 <b>assis-mototaxi.fly.dev</b></div>
-      <div>💬 WhatsApp <b>(44) 98828-5423</b></div>
-      <div>✉️ vairoapp1@gmail.com</div>
+      <div class="wa"><span class="ic">💬</span><span><span class="t">Chame no WhatsApp</span><br><span class="n">(44) 98828-5423</span></span></div>
+      <div>🌐 <b>assis-mototaxi.fly.dev</b> · ✉️ vairoapp1@gmail.com</div>
     </div>
   </div>
   <div class="right"><div class="qrbox"><div class="qr"><img src="qr-baixar.svg" alt=""></div><div class="t1">Instale grátis</div><div class="t2">Aponte a câmera</div></div></div>
