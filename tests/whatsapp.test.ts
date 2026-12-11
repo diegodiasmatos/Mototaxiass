@@ -94,9 +94,9 @@ async function orderUntilPayment(phone: string) {
   out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
   assert.equal(out[0].type, 'location_request');
   out = await sim(phone, { ...ORIG, address: 'Praça Central' });
-  assert.match(bodies(out), /Embarque: Praça Central/);
+  assert.match(bodies(out), /Embarque: \*?Praça Central/);
   out = await sim(phone, { ...DEST, address: 'Rodoviária' });
-  assert.match(bodies(out), /Destino: Rodoviária/);
+  assert.match(bodies(out), /Destino: \*?Rodoviária/);
   const cats = buttonsOf(out).filter((b: any) => b.id.startsWith('cat:'));
   assert.ok(cats.length >= 1, 'tem categoria');
   out = await sim(phone, { button_id: cats[0].id, button_title: cats[0].title });
@@ -321,10 +321,12 @@ test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" 
   out = await sim(phone, { text: 'cancelar' });
   assert.match(bodies(out), /Pedido cancelado/);
 
-  for (const t of ['?', 'ok', 'obrigado']) {
+  for (const [i, t] of ['?', 'ok', 'obrigado'].entries()) {
     out = await sim(phone, { text: t });
     assert.ok(!out.some(m => m.type === 'location_request'), `"${t}" não pede localização`);
-    assert.match(bodies(out), /Mande \*oi\*/);
+    // a dica vai uma vez; repetida em seguida, o robô fica quieto (não parece mandar sozinho)
+    if (i === 0) assert.match(bodies(out), /Mande \*oi\*/);
+    else assert.equal(out.length, 0, `"${t}" não repete a dica`);
   }
 
   out = await sim(phone, { text: 'bom dia' });
@@ -332,6 +334,66 @@ test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" 
   await sim(phone, { text: 'cancelar' });
 
   out = await sim(phone, { ...ORIG, address: 'Praça Central' });
-  assert.match(bodies(out), /Embarque: Praça Central/, 'localização já vale como embarque');
+  assert.match(bodies(out), /Embarque: \*?Praça Central/, 'localização já vale como embarque');
   await sim(phone, { text: 'cancelar' });
+});
+
+test('reação, figurinha não suportada e aviso de sistema: o robô não responde', async () => {
+  const phone = '44911110010';
+  await sim(phone, { text: 'oi', name: 'Bia' });
+  await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
+  const { handleInbound } = bot;
+  for (const raw of ['reaction', 'unsupported', 'system']) {
+    const before = (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE phone = ? AND direction = 'out'`).get('sim55' + phone) as any).c;
+    await handleInbound({ phone: 'sim55' + phone, type: 'other', raw, waId: `x-${raw}-${Date.now()}` });
+    const after = (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE phone = ? AND direction = 'out'`).get('sim55' + phone) as any).c;
+    assert.equal(after, before, `${raw}: sem resposta`);
+  }
+  // no passo do embarque, "1" lembra o passo uma vez e não repete
+  let out = await sim(phone, { text: '1' });
+  assert.match(bodies(out), /localização/);
+  out = await sim(phone, { text: '2' });
+  assert.equal(out.length, 0);
+  // áudio/foto: explica que não entende
+  await handleInbound({ phone: 'sim55' + phone, type: 'other', raw: 'audio', waId: `x-audio-${Date.now()}` });
+  const last = db.prepare(`SELECT body FROM wa_messages WHERE phone = ? AND direction = 'out' ORDER BY at DESC, rowid DESC`).get('sim55' + phone) as any;
+  assert.match(last.body, /áudios/);
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('mensagens do robô: a central personaliza, o robô usa e dá para voltar ao padrão', async () => {
+  assert.equal((await pax.req('GET', '/api/admin/whatsapp/messages')).status, 403);
+  const list = await adm.req('GET', '/api/admin/whatsapp/messages');
+  assert.equal(list.status, 200);
+  const pe = list.data.messages.find((m: any) => m.key === 'pedir_embarque');
+  assert.ok(pe && pe.vars.includes('nome') && !pe.custom);
+  assert.match(pe.preview, /Maria/);
+
+  // variável que não existe: recusado, nada salvo
+  const bad = await adm.req('PUT', '/api/admin/whatsapp/messages', { messages: { pedir_embarque: 'Oi {nome}', embarque_ok: 'Ok {placa}' } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.data.error, /\{placa\}/);
+  assert.equal((await adm.req('GET', '/api/admin/whatsapp/messages')).data.messages.find((m: any) => m.key === 'pedir_embarque').custom, '');
+
+  const ok = await adm.req('PUT', '/api/admin/whatsapp/messages', { messages: { pedir_embarque: 'E aí, {nome}! Manda tua localização 📍' } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.data.changed, ['pedir_embarque']);
+  const phone = '44911110011';
+  await sim(phone, { text: 'oi', name: 'Rafa Souza' });
+  const out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
+  assert.equal(out[0].body, 'E aí, Rafa! Manda tua localização 📍');
+  await sim(phone, { text: 'cancelar' });
+
+  // apagar o texto volta ao padrão
+  await adm.req('PUT', '/api/admin/whatsapp/messages', { messages: { pedir_embarque: '' } });
+  const again = (await adm.req('GET', '/api/admin/whatsapp/messages')).data.messages.find((m: any) => m.key === 'pedir_embarque');
+  assert.equal(again.custom, '');
+});
+
+test('texto: variável vazia some sem deixar "Olá, !" nem linha em branco', async () => {
+  const { waText } = await import('../server/whatsapp/messages.ts');
+  assert.match(waText('boas_vindas', { nome: '', cidade: 'Assis' }), /^Olá! 👋/);
+  const t = waText('motorista_aceitou', { motorista: 'João', avaliacao: '', moto: 'CG', placa: 'AAA1A11', tempo: '', codigo: '1234', pagamento: 'x' });
+  assert.ok(!/\n\n\n/.test(t));
+  assert.ok(!t.includes('{'));
 });
