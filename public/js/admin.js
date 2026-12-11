@@ -479,13 +479,21 @@ function waLink(phone, text) {
   if (!d.startsWith('55')) d = '55' + d;
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
 }
+/** Android: abre direto o app WhatsApp Business (com.whatsapp.w4b), e não o pessoal. */
+function waBusinessLink(phone, text) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.length < 10) return null;
+  if (!d.startsWith('55')) d = '55' + d;
+  return `intent://send/?phone=${d}&text=${encodeURIComponent(text)}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;end`;
+}
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
 const firstName = n => { const f = String(n || '').trim().split(/\s+/)[0] || ''; return f ? f[0].toUpperCase() + f.slice(1).toLowerCase() : 'tudo bem'; };
 
 async function secPassengers() {
   const { passengers } = await api('/api/admin/passengers');
   main().innerHTML = `
     <h2 class="mb">👥 Passageiros</h2>
-    <p class="muted small mb">💬 <b>WhatsApp</b> abre a conversa com a mensagem pronta e o nome do passageiro. Quem envia é você; mande uma por vez e respeite quem pedir para parar.</p>
+    <p class="muted small mb">💬 <b>WhatsApp</b> abre a conversa com a mensagem pronta e o nome do passageiro. No celular Android, <b>Business</b> abre direto o WhatsApp Business; <b>Copiar</b> serve para qualquer WhatsApp. Quem envia é você; mande uma por vez e respeite quem pedir para parar.</p>
     <div class="card">
       <table class="tbl"><thead><tr>
         <th>Nome</th><th>Contato</th><th>Corridas</th><th>Cancel.</th><th>Desde</th><th></th>
@@ -496,15 +504,23 @@ async function secPassengers() {
         <td data-l="Corridas">${p.rides_count}</td>
         <td data-l="Cancelamentos">${p.cancels_count}</td>
         <td data-l="Desde" class="small">${fmt.date(p.created_at)}</td>
-        <td><button class="btn ${p.blocked ? 'btn-green' : 'btn-danger'} btn-sm" data-block="${p.id}" data-to="${p.blocked ? 0 : 1}">
+        <td><div class="row" style="flex-wrap:wrap;gap:8px;justify-content:flex-end"><button class="btn ${p.blocked ? 'btn-green' : 'btn-danger'} btn-sm" data-block="${p.id}" data-to="${p.blocked ? 0 : 1}">
           ${p.blocked ? 'Desbloquear' : 'Bloquear'}</button>
           <button class="btn btn-outline btn-sm" data-reset="${p.id}">🔑 Nova senha</button>
           ${!p.blocked && !p.rides_count && waLink(p.phone, '.') ? `<a class="btn btn-green btn-sm" target="_blank" rel="noopener"
-            href="${waLink(p.phone, WA_PASSENGER_TEXT(firstName(p.name)))}" title="Abre o WhatsApp com a mensagem pronta">💬 WhatsApp</a>` : ''}</td>
+            href="${waLink(p.phone, WA_PASSENGER_TEXT(firstName(p.name)))}" title="Abre o WhatsApp com a mensagem pronta">💬 WhatsApp</a>
+          ${IS_ANDROID ? `<a class="btn btn-outline btn-sm" href="${waBusinessLink(p.phone, WA_PASSENGER_TEXT(firstName(p.name)))}"
+            title="Abre direto o WhatsApp Business da VAIRO">💼 Business</a>` : ''}
+          <button class="btn btn-outline btn-sm" data-copy-wa="${escapeHtml(WA_PASSENGER_TEXT(firstName(p.name)))}"
+            title="Copia a mensagem para colar em qualquer WhatsApp">📋 Copiar</button>` : ''}</div></td>
       </tr>`).join('') || '<tr><td class="muted center">Nenhum passageiro.</td></tr>'}
       </tbody></table>
     </div>`;
   $$('[data-reset]').forEach(b => b.onclick = () => resetLink(b, b.dataset.reset));
+  $$('[data-copy-wa]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copyWa); toast('Mensagem copiada! Cole no WhatsApp.', 'ok'); }
+    catch { toast('Não foi possível copiar neste navegador.', 'err'); }
+  });
   $$('[data-block]').forEach(b => b.onclick = async () => {
     const block = b.dataset.to === '1';
     const reason = block ? await askText('Bloquear passageiro', 'Motivo do bloqueio') : '';
