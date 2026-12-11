@@ -58,8 +58,27 @@ function text(phone: string, t: string): void { say(phone, { text: t }); }
 /** Primeiro nome do contato (do perfil do WhatsApp ou da conta). */
 function nomeOf(phone: string): string {
   const c = db.prepare(`SELECT c.name, u.name uname FROM wa_contacts c LEFT JOIN users u ON u.id = c.user_id WHERE c.phone = ?`).get(phone) as any;
-  const n = String(c?.name || c?.uname || '').trim();
-  return n && n !== 'Cliente WhatsApp' ? n.split(/\s+/)[0].slice(0, 30) : '';
+  const n = cleanName(String(c?.name || c?.uname || ''));
+  return n && n.toLowerCase() !== 'cliente whatsapp' ? n.split(' ')[0].slice(0, 30) : '';
+}
+
+const NOT_A_NAME = /^(oi+|ola|opa|bom dia|boa tarde|boa noite|sim|nao|ok|blz|beleza|obrigad[oa]|valeu|corrida|moto|mototaxi|cancelar|sair|atendente|ajuda|teste)$/;
+/**
+ * Nome digitado pelo cliente → nome limpo ("maria da silva" → "Maria da Silva").
+ * Tira "meu nome é", emojis e números. Vazio se não parece um nome.
+ */
+export function cleanName(raw: string): string {
+  let s = String(raw || '').normalize('NFC').trim()
+    .replace(/^(meu nome (é|e)|me chamo|eu me chamo|eu sou|sou (o|a)|sou|aqui (é|e)( o| a)?|pode me chamar de)\s+/i, '');
+  s = s.replace(/[^\p{L}\s'.-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const words = s.split(' ').filter(Boolean);
+  const letters = s.replace(/[^\p{L}]/gu, '').length;
+  if (letters < 2 || s.length > 60 || words.length > 6 || NOT_A_NAME.test(norm(s))) return '';
+  const SMALL = ['da', 'de', 'do', 'das', 'dos', 'e'];
+  if (s === s.toLowerCase() || s === s.toUpperCase()) {
+    s = words.map((w, i) => (i > 0 && SMALL.includes(w.toLowerCase()) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(' ');
+  }
+  return s;
 }
 /** Texto do catálogo (personalizável na central), com o nome do cliente. */
 function T(phone: string, key: string, vars: Record<string, any> = {}): string {
@@ -82,7 +101,8 @@ function nudge(phone: string, body: string): void {
 function touchContact(phone: string, name?: string): any {
   const t = now();
   db.prepare(`INSERT INTO wa_contacts (phone, name, last_in_at, created_at) VALUES (?,?,?,?)
-    ON CONFLICT(phone) DO UPDATE SET last_in_at = excluded.last_in_at, name = COALESCE(excluded.name, wa_contacts.name)`)
+    ON CONFLICT(phone) DO UPDATE SET last_in_at = excluded.last_in_at,
+      name = CASE WHEN wa_contacts.name_set = 1 THEN wa_contacts.name ELSE COALESCE(excluded.name, wa_contacts.name) END`)
     .run(phone, name ?? null, t, t);
   return db.prepare('SELECT * FROM wa_contacts WHERE phone = ?').get(phone);
 }
@@ -183,7 +203,7 @@ export async function handleInbound(m: Inbound): Promise<void> {
     if (m.buttonId === 'termos_ok') {
       db.prepare('UPDATE wa_contacts SET terms_at = ? WHERE phone = ?').run(now(), m.phone);
       if (c.user_id) recordTermsAcceptance(c.user_id);
-      askOrigin(m.phone);
+      startOrder(m.phone, c);
       return;
     }
     if (m.buttonId === 'termos_nao') {
@@ -204,11 +224,14 @@ export async function handleInbound(m: Inbound): Promise<void> {
   const ride = activeRideOf(user.id);
   if (ride) { await duringRide(m, t, user, ride, sess); return; }
 
+  // resposta à pergunta do nome
+  if (sess.state === 'nome' && !c.name_set && !['cancelar', 'sair'].includes(t)) { await handleName(m, user, sess); return; }
+
   // avaliação depois da corrida
   if (sess.state === 'avaliacao' && m.buttonId?.startsWith('nota:')) { rate(m.phone, user, sess.data.rideId, Number(m.buttonId.slice(5))); return; }
 
   // cumprimento ou pedido de corrida: (re)começa o pedido
-  if (GREETINGS.test(t)) { askOrigin(m.phone); return; }
+  if (GREETINGS.test(t)) { startOrder(m.phone, c); return; }
 
   const stale = !sess.updated_at || now() - sess.updated_at > SESSION_TTL;
   const idle = stale || sess.state === 'inicio' || sess.state === 'termos' || sess.state === 'avaliacao';
@@ -223,7 +246,10 @@ export async function handleInbound(m: Inbound): Promise<void> {
   // sem pedido em andamento: localização enviada já vale como embarque;
   // qualquer outra coisa ("?", "ok", figurinha…) não recomeça o pedido sozinha
   if (idle) {
-    if (m.type === 'location') { setSession(m.phone, 'origem'); await pickPlace(m, { data: {} }, 'origem'); return; }
+    if (m.type === 'location') {
+      if (!c.name_set) { startOrder(m.phone, c, { lat: m.lat, lng: m.lng, address: m.address }); return; }
+      setSession(m.phone, 'origem'); await pickPlace(m, { data: {} }, 'origem'); return;
+    }
     nudge(m.phone, T(m.phone, 'dica_inicio'));
     setSession(m.phone, 'inicio');
     return;
@@ -237,7 +263,7 @@ export async function handleInbound(m: Inbound): Promise<void> {
       case 'destino_opcoes': await choosePlace(m, sess, 'destino'); break;
       case 'categoria': await chooseCategory(m, sess, user); break;
       case 'pagamento': await choosePayment(m, sess, user); break;
-      default: askOrigin(m.phone);
+      default: startOrder(m.phone, c);
     }
   } catch (e: any) {
     text(m.phone, e instanceof ApiError ? `⚠️ ${e.message}` : T(m.phone, 'erro'));
@@ -248,6 +274,37 @@ export async function handleInbound(m: Inbound): Promise<void> {
 // ---------------------------------------------------------------
 // Pedido da corrida
 // ---------------------------------------------------------------
+
+/** Começo do pedido: na primeira vez pergunta o nome; depois, onde o cliente está. */
+function startOrder(phone: string, c: any, pendingLoc?: { lat?: number; lng?: number; address?: string }): void {
+  if (c?.name_set) { askOrigin(phone); return; }
+  const perfil = cleanName(c?.name || '');
+  const body = T(phone, 'pedir_nome');
+  if (perfil) {
+    say(phone, { buttons: { body, buttons: [{ id: 'nome_perfil', title: `Sou ${perfil.split(' ')[0]}`.slice(0, 20) }] } });
+  } else text(phone, body);
+  setSession(phone, 'nome', { perfil, pending_loc: pendingLoc ?? null });
+}
+
+async function handleName(m: Inbound, user: SessionUser, sess: any): Promise<void> {
+  const data = sess.data || {};
+  const name = m.buttonId === 'nome_perfil' ? cleanName(data.perfil || '') : m.type === 'text' ? cleanName(m.text || '') : '';
+  if (!name) {
+    if (m.type === 'location') { data.pending_loc = { lat: m.lat, lng: m.lng, address: m.address }; setSession(m.phone, 'nome', data); }
+    nudge(m.phone, T(m.phone, 'nome_invalido'));
+    return;
+  }
+  db.prepare('UPDATE wa_contacts SET name = ?, name_set = 1 WHERE phone = ?').run(name, m.phone);
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id);
+  text(m.phone, T(m.phone, 'nome_ok', { nome: name.split(' ')[0] }));
+  const loc = data.pending_loc;
+  if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng)) {
+    setSession(m.phone, 'origem');
+    await pickPlace({ ...m, type: 'location', lat: loc.lat, lng: loc.lng, address: loc.address }, { data: {} }, 'origem');
+    return;
+  }
+  askOrigin(m.phone);
+}
 
 function askOrigin(phone: string): void {
   say(phone, { location_request: T(phone, 'pedir_embarque') });
