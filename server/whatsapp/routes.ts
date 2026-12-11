@@ -6,6 +6,7 @@ import { ApiError, json, maskSecret, now, readBody, readRawBody, reqStr } from '
 import { route, type Route } from '../router.ts';
 import { WA_CREDENTIALS, WA_DEFAULTS, isSim, verifySignature, waCheck, waEnabled, waSend, waSetting } from './api.ts';
 import { handleInbound, setSession, type Inbound } from './bot.ts';
+import { WA_TEXTS, setWaText, waText, waTextOverride } from './messages.ts';
 
 /** Uma fila por número: mensagens do mesmo cliente são tratadas em ordem. */
 const queues = new Map<string, Promise<void>>();
@@ -41,13 +42,25 @@ export function parseWebhook(body: any): Inbound[] {
         } else if (msg.type === 'button') {
           out.push({ ...base, type: 'button', buttonId: String(msg.button?.payload || ''), buttonTitle: String(msg.button?.text || '') });
         } else {
-          out.push({ ...base, type: 'other' });
+          out.push({ ...base, type: 'other', raw: String(msg.type || 'unknown') });
         }
       }
     }
   }
   return out;
 }
+
+/** Valores de exemplo para a prévia dos textos na central. */
+const SAMPLE: Record<string, string> = {
+  nome: 'Maria', cidade: 'Assis Chateaubriand', termos: 'https://assis-mototaxi.fly.dev/termos',
+  privacidade: 'https://assis-mototaxi.fly.dev/privacidade', endereco: 'Praça da Matriz, Centro', busca: 'rua das flores',
+  distancia: '2,4 km', precos: '• Econômica: *R$ 8,00*\n• Prioridade: *R$ 9,50*', motoristas: '🟢 3 mototaxista(s) online agora.',
+  quantidade: '3', categoria: 'Econômica', preco: 'R$ 8,00', valor: 'R$ 8,00', motorista: 'João', avaliacao: '⭐ 4.9',
+  moto: 'Honda CG 160 Preta', placa: 'ABC1D23', tempo: '⏱️ Chega em cerca de 4 min.', minutos: '4', codigo: '4821',
+  pagamento: '💵 Pagamento: *R$ 8,00 em dinheiro* direto ao mototaxista.', motivo: 'Nenhum mototaxista disponível no momento.',
+  situacao: 'O mototaxista está a caminho.', cliente: 'Maria', embarque: 'Praça da Matriz, Centro',
+  mapa: 'https://maps.google.com/?q=-24.41,-53.52', destino: 'Rodoviária', link: 'https://assis-mototaxi.fly.dev/motorista',
+};
 
 const DRIVER_MODES = ['whatsapp', 'todas', 'desligado'];
 
@@ -141,6 +154,36 @@ export const whatsappRoutes: Route[] = [
       changed.push(`${k}=${v}`);
     }
     if (changed.length) audit(user!.id, 'whatsapp_config', 'settings', undefined, changed.join('; '));
+    json(res, 200, { ok: true, changed });
+  }),
+
+  /** Textos do robô: padrão, personalizado e um exemplo preenchido. */
+  route('GET /api/admin/whatsapp/messages', 'admin', ({ res }) => {
+    json(res, 200, { messages: WA_TEXTS.map(t => ({
+      key: t.key, group: t.group, label: t.label, vars: t.vars, default: t.text,
+      custom: waTextOverride(t.key), preview: waText(t.key, SAMPLE),
+    })), sample: SAMPLE });
+  }),
+
+  route('PUT /api/admin/whatsapp/messages', 'admin', async ({ req, res, user }) => {
+    const b = await readBody(req);
+    const msgs = b.messages && typeof b.messages === 'object' ? b.messages : null;
+    if (!msgs) throw new ApiError(400, 'Nada para salvar.');
+    const keys = Object.keys(msgs);
+    if (keys.length > WA_TEXTS.length) throw new ApiError(400, 'Mensagens demais.');
+    // valida tudo antes de salvar qualquer uma
+    for (const k of keys) {
+      if (!WA_TEXTS.some(t => t.key === k)) throw new ApiError(400, `Mensagem desconhecida: ${k}`);
+      if (typeof msgs[k] !== 'string') throw new ApiError(400, 'Texto inválido.');
+    }
+    const before = Object.fromEntries(keys.map(k => [k, waTextOverride(k)]));
+    try { for (const k of keys) setWaText(k, msgs[k]); }
+    catch (e: any) {
+      for (const k of keys) setWaText(k, before[k]);   // tudo ou nada
+      throw new ApiError(400, e?.message || 'Texto inválido.');
+    }
+    const changed = keys.filter(k => before[k] !== waTextOverride(k));
+    if (changed.length) audit(user!.id, 'whatsapp_textos', 'settings', undefined, changed.join(', '));
     json(res, 200, { ok: true, changed });
   }),
 

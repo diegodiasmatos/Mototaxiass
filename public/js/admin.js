@@ -1849,6 +1849,14 @@ async function secWhatsapp() {
       </div>
     </div>
 
+    <div class="card" id="wa-texts">
+      <h3>✏️ Mensagens do robô</h3>
+      <p class="muted small">Personalize o que o robô escreve para o cliente e para o mototaxista. As palavras entre chaves, como
+        <code>{nome}</code>, são trocadas automaticamente (toque nelas para inserir). Use <code>*negrito*</code> e <code>_itálico_</code> do WhatsApp.
+        Texto apagado volta ao padrão.</p>
+      <div id="wa-texts-body"><div class="spinner"></div></div>
+    </div>
+
     <div class="card">
       <h3>Chamar mototaxistas pelo WhatsApp</h3>
       <p class="muted small">Usa o celular do cadastro de cada mototaxista aprovado. Ele recebe: nome da cliente, endereço e localização de embarque,
@@ -1918,6 +1926,9 @@ async function secWhatsapp() {
     } } });
   }, { okMsg: 'Salvo.' }).catch(() => { });
 
+  // ---- textos do robô ----
+  waTextsEditor().catch(e => { const b = $('#wa-texts-body'); if (b) b.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; });
+
   // ---- simulador ----
   const simKey = () => {
     const digits = $('#wa-sim-phone').value.replace(/\D/g, '');
@@ -1949,7 +1960,7 @@ async function secWhatsapp() {
   const simSend = async msg => {
     if (!simKey()) { toast('Informe o número de teste com DDD.', 'err'); return; }
     try {
-      await api('/api/admin/whatsapp/simulate', { method: 'POST', body: { phone: WA.simPhone, name: 'Cliente Teste', ...msg } });
+      await api('/api/admin/whatsapp/simulate', { method: 'POST', body: { phone: WA.simPhone, name: 'Maria Teste', ...msg } });
     } catch (e) { toast(e.message, 'err'); }
     renderSim();
   };
@@ -2017,4 +2028,70 @@ async function secWhatsapp() {
     if (document.activeElement?.id === 'wa-reply' && $('#wa-reply').value) return;
     renderSim().catch(() => { });
   }, 5000);
+}
+
+/** Editor dos textos do robô (💬 WhatsApp → Mensagens do robô). */
+async function waTextsEditor() {
+  const { messages, sample } = await api('/api/admin/whatsapp/messages');
+  const box = $('#wa-texts-body');
+  if (!box) return;
+  const fill = (tpl, vars) => tpl.split('\n').map(line => {
+    let had = false, empty = true;
+    const out = line.replace(/\{([a-z_]+)\}/g, (m, n) => {
+      if (!vars.includes(n)) return m;
+      had = true; const v = sample[n] || ''; if (v) empty = false; return v;
+    });
+    return had && empty && !out.replace(/[\s·,.!:-]/g, '') ? null : out;
+  }).filter(l => l !== null).join('\n').replace(/,\s*([!?.])/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  const wa = t => escapeHtml(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>');
+  const groups = [...new Set(messages.map(m => m.group))];
+  box.innerHTML = groups.map((g, gi) => `
+    <details ${gi === 0 ? 'open' : ''} style="border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px">
+      <summary style="cursor:pointer;font-weight:700">${escapeHtml(g)}
+        <span class="muted small">· ${messages.filter(m => m.group === g).length} mensagens${messages.some(m => m.group === g && m.custom) ? ' · personalizadas: ' + messages.filter(m => m.group === g && m.custom).length : ''}</span></summary>
+      ${messages.filter(m => m.group === g).map(m => `
+        <div class="field" style="margin-top:12px" data-wat="${m.key}">
+          <label for="wat-${m.key}">${escapeHtml(m.label)} ${m.custom ? '<span class="pill green">personalizada</span>' : '<span class="pill">padrão</span>'}</label>
+          <textarea class="input" id="wat-${m.key}" rows="${Math.min(10, Math.max(3, (m.custom || m.default).split('\n').length + 1))}" maxlength="1000">${escapeHtml(m.custom || m.default)}</textarea>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;align-items:center">
+            ${m.vars.map(v => `<button type="button" class="btn btn-outline btn-sm" data-watvar="${v}" title="Inserir">{${v}}</button>`).join('')}
+            <button type="button" class="btn btn-outline btn-sm" data-watreset style="margin-left:auto">Voltar ao padrão</button>
+          </div>
+          <div class="small muted" style="margin-top:6px">Prévia:</div>
+          <div class="chat-msg me" data-watprev style="white-space:pre-wrap;max-width:100%;font-weight:500;margin-top:2px"></div>
+        </div>`).join('')}
+    </details>`).join('') + `
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;bottom:0;background:var(--card);padding:8px 0">
+      <button class="btn btn-primary" type="button" id="wat-save">Salvar mensagens</button>
+      <span class="muted small" id="wat-dirty"></span>
+    </div>`;
+  const byKey = Object.fromEntries(messages.map(m => [m.key, m]));
+  const dirty = new Set();
+  const refresh = el => {
+    const m = byKey[el.dataset.wat];
+    const ta = el.querySelector('textarea');
+    el.querySelector('[data-watprev]').innerHTML = wa(fill(ta.value.trim() || m.default, m.vars));
+    const changed = ta.value.trim() !== (m.custom || m.default).trim();
+    changed ? dirty.add(m.key) : dirty.delete(m.key);
+    $('#wat-dirty').textContent = dirty.size ? `${dirty.size} alteração(ões) não salva(s)` : '';
+  };
+  $$('#wa-texts-body [data-wat]').forEach(el => {
+    const ta = el.querySelector('textarea');
+    ta.oninput = () => refresh(el);
+    el.querySelectorAll('[data-watvar]').forEach(b => b.onclick = () => {
+      const v = `{${b.dataset.watvar}}`, i = ta.selectionStart ?? ta.value.length;
+      ta.value = ta.value.slice(0, i) + v + ta.value.slice(ta.selectionEnd ?? i);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = i + v.length; refresh(el);
+    });
+    el.querySelector('[data-watreset]').onclick = () => { ta.value = byKey[el.dataset.wat].default; refresh(el); };
+    refresh(el);
+  });
+  $('#wat-save').onclick = () => withLoading($('#wat-save'), async () => {
+    if (!dirty.size) throw new Error('Nenhuma alteração.');
+    const body = {};
+    for (const k of dirty) body[k] = $(`#wat-${k}`).value;
+    const r = await api('/api/admin/whatsapp/messages', { method: 'PUT', body: { messages: body } });
+    toast(`${r.changed.length} mensagem(ns) salva(s). O robô já usa os textos novos.`, 'ok');
+    await waTextsEditor();
+  }).catch(() => { });
 }

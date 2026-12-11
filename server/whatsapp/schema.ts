@@ -56,6 +56,13 @@ const WA_MIGRATIONS: { version: number; sql: string }[] = [
     );
     `,
   },
+  {
+    version: 2,
+    sql: `
+    -- 1 = o cliente disse o nome para o robô (o nome do perfil do WhatsApp não substitui mais)
+    ALTER TABLE wa_contacts ADD COLUMN name_set INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export function initWhatsappDb(): void {
