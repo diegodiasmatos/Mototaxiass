@@ -84,6 +84,40 @@ export function cleanName(raw: string): string {
 function T(phone: string, key: string, vars: Record<string, any> = {}): string {
   return waText(key, { nome: nomeOf(phone), ...vars });
 }
+/** Número de atendimento humano (central → WhatsApp). */
+export function supportContact(): { telefone: string; link: string } | null {
+  const d = String(waSetting('wa_support_phone') || '').replace(/\D/g, '');
+  if (d.length < 10) return null;
+  const local = d.startsWith('55') && d.length >= 12 ? d.slice(2) : d;
+  const num = local.slice(2);
+  const telefone = `(${local.slice(0, 2)}) ${num.length === 9 ? num.slice(0, 5) + '-' + num.slice(5) : num.slice(0, 4) + '-' + num.slice(4)}`;
+  return { telefone, link: `https://wa.me/55${local}` };
+}
+
+/** Passa o número de uma pessoa real (no máximo uma vez a cada 10 min por conversa). */
+function offerHuman(phone: string): void {
+  const sc = supportContact();
+  if (!sc) return;
+  const body = T(phone, 'ajuda_humana', sc);
+  const recent = db.prepare(`SELECT 1 FROM wa_messages WHERE phone = ? AND direction = 'out' AND body = ? AND at > ?`)
+    .get(phone, body, now() - 10 * 60_000);
+  if (!recent) text(phone, body);
+}
+
+/**
+ * Cliente "travado": conta as tentativas que não deram certo (endereço não
+ * achado, opção inválida, nome não entendido…). Na 2ª em 10 min, passa o
+ * número de atendimento humano.
+ */
+const _fails = new Map<string, number[]>();
+function stuck(phone: string): void {
+  const t = now();
+  const list = (_fails.get(phone) || []).filter(x => t - x < 10 * 60_000);
+  list.push(t);
+  _fails.set(phone, list);
+  if (list.length >= 2) offerHuman(phone);
+}
+
 /**
  * Lembrete que não se repete: se o robô acabou de mandar o mesmo texto
  * (últimos 3 min), fica quieto — evita parecer que manda mensagem sozinho.
@@ -198,25 +232,14 @@ export async function handleInbound(m: Inbound): Promise<void> {
   if (sess.human) return;                         // a central está atendendo
   if (HELP.test(t)) { handoff(m.phone, c, 'pediu um atendente'); return; }
 
-  // Termos (primeira vez)
+  // Primeiro contato: boas-vindas (com os links dos Termos e da Privacidade) e já começa o pedido
   if (!c.terms_at) {
-    if (m.buttonId === 'termos_ok') {
-      db.prepare('UPDATE wa_contacts SET terms_at = ? WHERE phone = ?').run(now(), m.phone);
-      if (c.user_id) recordTermsAcceptance(c.user_id);
-      startOrder(m.phone, c);
-      return;
-    }
-    if (m.buttonId === 'termos_nao') {
-      text(m.phone, T(m.phone, 'termos_recusados'));
-      setSession(m.phone, 'inicio');
-      return;
-    }
+    db.prepare('UPDATE wa_contacts SET terms_at = ? WHERE phone = ?').run(now(), m.phone);
+    c.terms_at = now();
+    if (c.user_id) recordTermsAcceptance(c.user_id);
     const base = (process.env.PUBLIC_URL || getSetting('public_url') || 'https://assis-mototaxi.fly.dev').replace(/\/$/, '');
-    say(m.phone, { buttons: {
-      body: T(m.phone, 'boas_vindas', { cidade: getSetting('city_name').split('-')[0].trim(), termos: `${base}/termos`, privacidade: `${base}/privacidade` }),
-      buttons: [{ id: 'termos_ok', title: 'Aceito' }, { id: 'termos_nao', title: 'Agora não' }],
-    } });
-    setSession(m.phone, 'termos');
+    text(m.phone, T(m.phone, 'boas_vindas', { cidade: getSetting('city_name').split('-')[0].trim(), termos: `${base}/termos`, privacidade: `${base}/privacidade` }));
+    startOrder(m.phone, c, m.type === 'location' ? { lat: m.lat, lng: m.lng, address: m.address } : undefined);
     return;
   }
 
@@ -267,6 +290,7 @@ export async function handleInbound(m: Inbound): Promise<void> {
     }
   } catch (e: any) {
     text(m.phone, e instanceof ApiError ? `⚠️ ${e.message}` : T(m.phone, 'erro'));
+    offerHuman(m.phone);
     if (!(e instanceof ApiError)) console.error('[whatsapp] erro na conversa:', e?.message || e);
   }
 }
@@ -292,6 +316,7 @@ async function handleName(m: Inbound, user: SessionUser, sess: any): Promise<voi
   if (!name) {
     if (m.type === 'location') { data.pending_loc = { lat: m.lat, lng: m.lng, address: m.address }; setSession(m.phone, 'nome', data); }
     nudge(m.phone, T(m.phone, 'nome_invalido'));
+    stuck(m.phone);
     return;
   }
   db.prepare('UPDATE wa_contacts SET name = ?, name_set = 1 WHERE phone = ?').run(name, m.phone);
@@ -343,12 +368,14 @@ async function pickPlace(m: Inbound, sess: any, which: 'origem' | 'destino'): Pr
   if (q.length < 3) {
     // áudio, foto, figurinha…: explica uma vez; texto curto ("1", "?"): lembra o passo — sem repetir em seguida
     nudge(m.phone, T(m.phone, m.type === 'other' ? 'midia_nao_entendo' : which === 'origem' ? 'lembrete_embarque' : 'lembrete_destino'));
+    stuck(m.phone);
     return;
   }
   const { searchAddress } = await import('../geo.ts');
   const found = (await searchAddress(q)).filter(x => x.in_coverage !== false).slice(0, 8);
   if (!found.length) {
     text(m.phone, T(m.phone, 'nao_achei', { busca: q.slice(0, 80) }));
+    stuck(m.phone);
     return;
   }
   data[`${which}_opcoes`] = found.map(x => ({ text: x.text, secondary: x.secondary, lat: x.lat, lng: x.lng, place_id: x.place_id, needs_details: x.needs_details }));
@@ -414,10 +441,10 @@ async function chooseCategory(m: Inbound, sess: any, user: SessionUser): Promise
   const data = sess.data || {};
   if (m.buttonId === 'cancelar') { text(m.phone, T(m.phone, 'pedido_cancelado')); setSession(m.phone, 'inicio'); return; }
   const q = m.buttonId?.startsWith('cat:') ? data.quotes?.find((x: any) => x.id === m.buttonId!.slice(4)) : null;
-  if (!q) { nudge(m.phone, 'Toque em uma das opções de corrida acima. 👆'); return; }
+  if (!q) { nudge(m.phone, 'Toque em uma das opções de corrida acima. 👆'); stuck(m.phone); return; }
   data.quote_id = q.id;
   const methods = availableMethods().filter(x => x.enabled && x.method !== 'cartao');
-  if (!methods.length) { text(m.phone, T(m.phone, 'sem_pagamento')); return; }
+  if (!methods.length) { text(m.phone, T(m.phone, 'sem_pagamento')); offerHuman(m.phone); return; }
   say(m.phone, { buttons: {
     body: T(m.phone, 'forma_pagamento', { categoria: q.label, preco: brl(q.price_cents) }),
     buttons: methods.map(x => ({ id: `pay:${x.method}`, title: x.method === 'pix' ? 'Pix' : 'Dinheiro' })),
@@ -428,7 +455,7 @@ async function chooseCategory(m: Inbound, sess: any, user: SessionUser): Promise
 async function choosePayment(m: Inbound, sess: any, user: SessionUser): Promise<void> {
   const data = sess.data || {};
   const method = m.buttonId?.startsWith('pay:') ? m.buttonId.slice(4) : null;
-  if (!method || !['pix', 'dinheiro'].includes(method)) { nudge(m.phone, 'Toque em *Pix* ou *Dinheiro* acima. 👆'); return; }
+  if (!method || !['pix', 'dinheiro'].includes(method)) { nudge(m.phone, 'Toque em *Pix* ou *Dinheiro* acima. 👆'); stuck(m.phone); return; }
   let rideId: string;
   try {
     rideId = (await createRideFromQuote(user, data.quote_id, method)).rideId;
@@ -463,7 +490,7 @@ async function duringRide(m: Inbound, t: string, user: SessionUser, ride: any, s
       await cancelRide(ride, user, 'Cancelada pelo passageiro (WhatsApp)');
       text(m.phone, T(m.phone, 'cancelada_pelo_cliente'));
       setSession(m.phone, 'inicio');
-    } catch (e: any) { text(m.phone, `⚠️ ${e?.message || 'Não foi possível cancelar.'} Se precisar, escreva *atendente*.`); }
+    } catch (e: any) { text(m.phone, `⚠️ ${e?.message || 'Não foi possível cancelar.'} Se precisar, escreva *atendente*.`); offerHuman(m.phone); }
     return;
   }
   if (m.buttonId === 'cheguei_bem') {
@@ -519,6 +546,7 @@ function handoff(phone: string, c: any, why: string): void {
   const sess = getSession(phone);
   setSession(phone, sess.state, sess.data, 1);
   text(phone, T(phone, 'atendente'));
+  offerHuman(phone);
   const name = c?.name || (db.prepare('SELECT name FROM wa_contacts WHERE phone = ?').get(phone) as any)?.name || 'Cliente';
   notifyAdmins('support', '💬 WhatsApp: cliente aguardando atendente', { body: `${name} ${why}.`, url: '/admin#whatsapp' });
 }

@@ -1854,6 +1854,15 @@ async function secWhatsapp() {
       <p class="muted small">Personalize o que o robô escreve para o cliente e para o mototaxista. As palavras entre chaves, como
         <code>{nome}</code>, são trocadas automaticamente (toque nelas para inserir). Use <code>*negrito*</code> e <code>_itálico_</code> do WhatsApp.
         Texto apagado volta ao padrão.</p>
+      <div class="field" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+        <label for="wa-support">📞 Número de atendimento humano (WhatsApp)</label>
+        <div style="display:flex;gap:6px">
+          <input class="input" id="wa-support" inputmode="tel" placeholder="44988285423" value="${escapeHtml(/^\d+$/.test(s.wa_support_phone || '') ? s.wa_support_phone : '')}">
+          <button class="btn btn-primary btn-sm" type="button" id="wa-support-save">Salvar</button>
+        </div>
+        <p class="muted small" style="margin-top:4px">O robô passa este número quando o cliente não consegue pedir (endereço não achado,
+          opção errada duas vezes, erro, pedido de atendente). Com DDD; vazio = não passa número. Texto em "Atendimento e avisos".</p>
+      </div>
       <div id="wa-texts-body"><div class="spinner"></div></div>
     </div>
 
@@ -1925,6 +1934,10 @@ async function secWhatsapp() {
       wa_driver_max: $('#wa-max').value.trim(), wa_driver_template: $('#wa-tpl').value.trim(),
     } } });
   }, { okMsg: 'Salvo.' }).catch(() => { });
+
+  $('#wa-support-save').onclick = () => withLoading($('#wa-support-save'), async () => {
+    await api('/api/admin/whatsapp', { method: 'PUT', body: { settings: { wa_support_phone: $('#wa-support').value } } });
+  }, { okMsg: 'Número salvo.' }).catch(() => { });
 
   // ---- textos do robô ----
   waTextsEditor().catch(e => { const b = $('#wa-texts-body'); if (b) b.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; });

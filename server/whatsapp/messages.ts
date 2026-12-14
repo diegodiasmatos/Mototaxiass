@@ -26,13 +26,10 @@ const G_MOTO = 'Mototaxista';
 
 export const WA_TEXTS: WaText[] = [
   // ---------- início e pedido ----------
-  { key: 'boas_vindas', group: G_INICIO, label: 'Primeira mensagem (aceite dos Termos)', vars: ['nome', 'cidade', 'termos', 'privacidade'],
-    text: 'Olá, {nome}! 👋 Aqui é a *VAIRO*, o mototáxi de {cidade}.\n\n'
+  { key: 'boas_vindas', group: G_INICIO, label: 'Primeira mensagem (primeiro contato)', vars: ['nome', 'cidade', 'termos', 'privacidade'],
+    text: 'Olá, {nome}! 👋 Aqui é a *VAIRO*, o mototáxi de {cidade}.\n'
       + 'Você pede sua corrida por aqui mesmo, em menos de 1 minuto. 🏍️\n\n'
-      + 'Antes, é só aceitar nossos Termos de Uso ({termos}) e a Política de Privacidade ({privacidade}). '
-      + 'Usamos seu número e sua localização apenas para a corrida.' },
-  { key: 'termos_recusados', group: G_INICIO, label: 'Cliente não aceitou os Termos', vars: ['nome'],
-    text: 'Tudo bem, {nome}! Sem aceitar os Termos não conseguimos chamar a corrida.\nQuando quiser, é só mandar *oi*. 👋' },
+      + '_Ao pedir, você concorda com os Termos de Uso ({termos}) e a Política de Privacidade ({privacidade})._' },
   { key: 'pedir_nome', group: G_INICIO, label: 'Pergunta o nome do cliente (primeira corrida)', vars: [],
     text: '😊 *Como você gostaria de ser chamado(a)?*\n\nEscreva seu nome. É assim que o mototaxista vai te chamar na hora do embarque.' },
   { key: 'nome_invalido', group: G_INICIO, label: 'Nome não entendido', vars: [],
@@ -121,6 +118,8 @@ export const WA_TEXTS: WaText[] = [
   // ---------- atendimento ----------
   { key: 'atendente', group: G_OUTROS, label: 'Cliente pediu atendente', vars: ['nome'],
     text: '👩‍💼 Certo, {nome}! Um atendente da VAIRO vai responder por aqui em instantes.' },
+  { key: 'ajuda_humana', group: G_OUTROS, label: 'Número de uma pessoa real (quando o cliente não consegue pedir ou dá erro)', vars: ['telefone', 'link'],
+    text: '📞 Se preferir, fale com uma pessoa da VAIRO pelo WhatsApp: *{telefone}*\n{link}' },
   { key: 'erro', group: G_OUTROS, label: 'Erro inesperado', vars: [],
     text: '⚠️ Algo deu errado aqui. Tente de novo ou escreva *atendente*.' },
 

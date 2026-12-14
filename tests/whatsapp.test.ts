@@ -90,9 +90,8 @@ const contactUser = (phone: string) => (db.prepare('SELECT user_id FROM wa_conta
 /** Conversa até a escolha da forma de pagamento. Devolve os botões de pagamento. */
 async function orderUntilPayment(phone: string) {
   let out = await sim(phone, { text: 'oi', name: 'Maria Cliente' });
-  assert.deepEqual(buttonsOf(out).map((b: any) => b.id), ['termos_ok', 'termos_nao']);
-  out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
-  if (out[0].body.match(/Como você gostaria de ser chamado/)) {   // primeira corrida: pergunta o nome
+  assert.ok(!buttonsOf(out).some((b: any) => b.id.startsWith('termos')), 'sem botão de aceitar Termos');
+  if (bodies(out).match(/Como você gostaria de ser chamado/)) {   // primeira corrida: pergunta o nome
     out = await sim(phone, { text: 'maria cliente' });
     assert.match(bodies(out), /Prazer, Maria!/);
   }
@@ -289,7 +288,6 @@ test('número que não é de mototaxista não aceita corrida', async () => {
 test('atendente: a central assume, responde e devolve ao robô', async () => {
   const phone = '44911110005';
   await sim(phone, { text: 'oi', name: 'Carla' });
-  await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
   const out = await sim(phone, { text: 'atendente' });
   assert.match(bodies(out), /atendente da VAIRO/);
   assert.equal((db.prepare('SELECT human FROM wa_sessions WHERE phone = ?').get('sim55' + phone) as any).human, 1);
@@ -320,7 +318,6 @@ test('atendimento desligado: corrida do app não chama mototaxista de verdade pe
 test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" recebem a dica', async () => {
   const phone = '44911110009';
   let out = await sim(phone, { text: 'oi', name: 'Ana Cliente' });
-  out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
   out = await sim(phone, { button_id: 'nome_perfil', button_title: 'Sou Ana' });
   assert.equal(out.at(-1).type, 'location_request');
   out = await sim(phone, { text: 'cancelar' });
@@ -346,7 +343,6 @@ test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" 
 test('reação, figurinha não suportada e aviso de sistema: o robô não responde', async () => {
   const phone = '44911110010';
   await sim(phone, { text: 'oi', name: 'Bia' });
-  await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
   await sim(phone, { text: 'Bia' });
   const { handleInbound } = bot;
   for (const raw of ['reaction', 'unsupported', 'system']) {
@@ -359,7 +355,9 @@ test('reação, figurinha não suportada e aviso de sistema: o robô não respon
   let out = await sim(phone, { text: '1' });
   assert.match(bodies(out), /localização/);
   out = await sim(phone, { text: '2' });
-  assert.equal(out.length, 0);
+  // não repete o lembrete; na 2ª tentativa sem sucesso passa o número de uma pessoa real
+  assert.equal(out.length, 1);
+  assert.match(out[0].body, /fale com uma pessoa da VAIRO/);
   // áudio/foto: explica que não entende
   await handleInbound({ phone: 'sim55' + phone, type: 'other', raw: 'audio', waId: `x-audio-${Date.now()}` });
   const last = db.prepare(`SELECT body FROM wa_messages WHERE phone = ? AND direction = 'out' ORDER BY at DESC, rowid DESC`).get('sim55' + phone) as any;
@@ -386,7 +384,6 @@ test('mensagens do robô: a central personaliza, o robô usa e dá para voltar a
   assert.deepEqual(ok.data.changed, ['pedir_embarque']);
   const phone = '44911110011';
   await sim(phone, { text: 'oi', name: 'Rafa Souza' });
-  await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
   const out = await sim(phone, { text: 'Rafael' });
   assert.equal(out.at(-1).body, 'E aí, Rafael! Manda tua localização 📍');
   await sim(phone, { text: 'cancelar' });
@@ -407,9 +404,10 @@ test('texto: variável vazia some sem deixar "Olá, !" nem linha em branco', asy
 
 test('nome: o robô pergunta na primeira corrida, entende "meu nome é…", não aceita "oi" e não pergunta de novo', async () => {
   const phone = '44911110012';
-  await sim(phone, { text: 'oi', name: '~💫✨' });                 // perfil sem nome de verdade
-  let out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
-  assert.match(out[0].body, /Como você gostaria de ser chamado/);
+  let out = await sim(phone, { text: 'oi', name: '~💫✨' });       // perfil sem nome de verdade
+  assert.match(out[0].body, /^Olá! 👋/, 'boas-vindas sem nome quebrado');
+  assert.match(out[0].body, /Ao pedir, você concorda com os Termos/);
+  assert.match(out[1].body, /Como você gostaria de ser chamado/);
   assert.equal(buttonsOf(out).length, 0, 'sem botão "Sou …" quando o perfil não tem nome');
   out = await sim(phone, { text: 'oi' });
   assert.match(bodies(out), /Não consegui entender o nome/);
@@ -432,8 +430,7 @@ test('nome: o robô pergunta na primeira corrida, entende "meu nome é…", não
 
 test('nome: botão com o nome do perfil e localização enviada antes do nome', async () => {
   const phone = '44911110013';
-  await sim(phone, { text: 'oi', name: 'Pedro Alves' });
-  let out = await sim(phone, { button_id: 'termos_ok', button_title: 'Aceito' });
+  let out = await sim(phone, { text: 'oi', name: 'Pedro Alves' });
   assert.deepEqual(buttonsOf(out).map((b: any) => b.title), ['Sou Pedro']);
   out = await sim(phone, { ...ORIG, address: 'Praça Central' });   // mandou a localização em vez do nome
   assert.match(bodies(out), /Não consegui entender o nome/);
@@ -451,4 +448,50 @@ test('cleanName', async () => {
   assert.equal(cleanName('ok'), '');
   assert.equal(cleanName('👍'), '');
   assert.equal(cleanName('a'), '');
+});
+
+test('primeiro contato: sem botão de aceitar Termos; aceite registrado e links na boas-vindas', async () => {
+  const phone = '44911110014';
+  const out = await sim(phone, { text: 'quero uma corrida', name: 'Lia' });
+  assert.match(out[0].body, /Olá, Lia! 👋/);
+  assert.match(out[0].body, /\/termos/);
+  assert.match(out[0].body, /\/privacidade/);
+  assert.equal(buttonsOf(out).filter((b: any) => b.id.startsWith('termos')).length, 0);
+  const c = db.prepare('SELECT terms_at, user_id FROM wa_contacts WHERE phone = ?').get('sim55' + phone) as any;
+  assert.ok(c.terms_at, 'aceite registrado com data');
+  await sim(phone, { text: 'Lia' });
+  const u = db.prepare('SELECT terms_accepted_at FROM users WHERE id = ?').get(contactUser(phone)) as any;
+  assert.ok(u?.terms_accepted_at, 'conta com o aceite dos Termos');
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('atendimento humano: número passado no erro, ao pedir atendente e quando o cliente trava; configurável', async () => {
+  const sc = bot.supportContact();
+  assert.deepEqual(sc, { telefone: '(44) 8828-5423', link: 'https://wa.me/554488285423' });
+  // cliente pede atendente: central + número
+  const phone = '44911110015';
+  await sim(phone, { text: 'oi', name: 'Rui' });
+  await sim(phone, { text: 'Rui' });
+  let out = await sim(phone, { text: 'atendente' });
+  assert.match(bodies(out), /atendente da VAIRO/);
+  assert.match(bodies(out), /\(44\) 8828-5423/);
+  assert.match(bodies(out), /wa\.me\/554488285423/);
+  await adm.req('POST', `/api/admin/whatsapp/conversations/sim55${phone}/resolve`);
+
+  // endereço fora da área (erro): número junto (outro cliente; o mesmo número não é repetido em 10 min)
+  const p2 = '44911110016';
+  await sim(p2, { text: 'oi', name: 'Eva' });
+  await sim(p2, { text: 'Eva' });
+  out = await sim(p2, { lat: -23.55, lng: -46.63, address: 'São Paulo' });
+  assert.match(bodies(out), /fora da área/);
+  assert.match(bodies(out), /fale com uma pessoa da VAIRO/);
+  await sim(p2, { text: 'cancelar' });
+
+  // central troca o número (aceita com máscara) ou desliga
+  assert.equal((await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_support_phone: '(44) 98828-5423' } })).status, 200);
+  assert.deepEqual(bot.supportContact(), { telefone: '(44) 98828-5423', link: 'https://wa.me/5544988285423' });
+  assert.equal((await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_support_phone: '123' } })).status, 400);
+  assert.equal((await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_support_phone: '' } })).status, 200);
+  assert.equal(bot.supportContact(), null);
+  await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_support_phone: '4488285423' } });
 });
