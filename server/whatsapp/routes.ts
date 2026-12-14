@@ -142,15 +142,16 @@ export const whatsappRoutes: Route[] = [
       wa_driver_max: v => /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 50,
       wa_driver_template: v => /^[a-z0-9_]{0,512}$/.test(v),
       wa_template_lang: v => /^[a-z]{2}(_[A-Z]{2})?$/.test(v),
+      wa_support_phone: v => v === '' || /^\d{10,13}$/.test(v),
     };
     for (const k of Object.keys(WA_DEFAULTS)) {
       if (s[k] === undefined) continue;
-      const v = String(s[k]).trim();
+      const v = k === 'wa_support_phone' ? String(s[k]).replace(/\D/g, '') : String(s[k]).trim();
       if (!check[k](v)) throw new ApiError(400, `Valor inválido em ${k}.`);
       if (k === 'wa_enabled' && v === '1' && !(getCredential('WA_PHONE_NUMBER_ID') && getCredential('WA_ACCESS_TOKEN') && getCredential('WA_APP_SECRET'))) {
         throw new ApiError(400, 'Para ligar, salve antes o ID do número, o token e o segredo do app.');
       }
-      setSetting(k, v);
+      setSetting(k, k === 'wa_support_phone' && !v ? 'nenhum' : v);   // vazio = não passar número (sem cair no padrão)
       changed.push(`${k}=${v}`);
     }
     if (changed.length) audit(user!.id, 'whatsapp_config', 'settings', undefined, changed.join('; '));
@@ -194,7 +195,7 @@ export const whatsappRoutes: Route[] = [
   route('GET /api/admin/whatsapp/conversations/:phone', 'admin', ({ res, params }) => {
     const phone = params.phone;
     const messages = db.prepare(`SELECT id, direction, type, body, payload, status, error, by_user, at FROM wa_messages
-      WHERE phone = ? ORDER BY at DESC, id DESC LIMIT 200`).all(phone).reverse();
+      WHERE phone = ? ORDER BY at DESC, rowid DESC LIMIT 200`).all(phone).reverse();
     json(res, 200, {
       contact: db.prepare('SELECT * FROM wa_contacts WHERE phone = ?').get(phone) ?? null,
       session: db.prepare('SELECT * FROM wa_sessions WHERE phone = ?').get(phone) ?? null,

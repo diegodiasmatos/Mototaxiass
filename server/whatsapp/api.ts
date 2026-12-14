@@ -26,6 +26,7 @@ export const WA_DEFAULTS: Record<string, string> = {
   wa_driver_max: '10',                // quantos mototaxistas chamar por corrida
   wa_driver_template: 'nova_corrida_vairo', // modelo aprovado na Meta (para quem não falou com a VAIRO nas últimas 24 h)
   wa_template_lang: 'pt_BR',
+  wa_support_phone: '4488285423',     // atendimento humano: o robô passa este número quando o cliente não consegue pedir
 };
 export function waSetting(key: string): string {
   const v = getSetting(key);
