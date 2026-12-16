@@ -9,6 +9,7 @@ import { getFare, allFares, computePriceCents, splitCommission, priceAt, applySu
 import {
   route as computeRoute, searchAddress, reverseGeocode, assertInCoverage, resolvePlace,
   searchSuggestions,
+  inCoverage,
 } from './geo.ts';
 import { notify, notifyAdmins, sseSend, sseSendMany } from './notify.ts';
 import {
@@ -763,7 +764,10 @@ export const rideRoutes: Route[] = [
     // deep=1: a pessoa pediu para procurar também no OpenStreetMap (Nominatim);
     // limite próprio, bem menor: o serviço público aceita 1 consulta por segundo
     const deep = query.get('deep') === '1' && rateLimit(`geo-deep:${ip}`, 6, 60_000);
-    json(res, 200, { results: await searchAddress(q, cleanSession(query.get('session')), deep), deep });
+    // onde a pessoa está (GPS ou embarque): com o Paraná inteiro, a busca começa por perto
+    const nLat = Number(query.get('lat')), nLng = Number(query.get('lng'));
+    const near = query.get('lat') && Number.isFinite(nLat) && Number.isFinite(nLng) ? { lat: nLat, lng: nLng } : null;
+    json(res, 200, { results: await searchAddress(q, cleanSession(query.get('session')), deep, near), deep });
   }),
 
   /** Pontos de referência e bairros para sugerir antes de digitar (só dados reais da base). */
@@ -806,7 +810,7 @@ export const rideRoutes: Route[] = [
     const rev = await reverseGeocode(lat, lng);
     json(res, 200, {
       ...rev, lat, lng, distance_m: dist,
-      in_coverage: dist <= getSettingNum('coverage_radius_km') * 1000,
+      in_coverage: inCoverage(lat, lng),
     });
   }),
 

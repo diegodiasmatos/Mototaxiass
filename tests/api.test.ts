@@ -66,6 +66,8 @@ before(async () => {
   close = s.close;
   // estes testes conferem a tarifa NORMAL: a noturna (por horário) é testada em tarifa-noturna.test.ts
   (await import('../server/db.ts')).setSetting('night_fare_enabled', '0');
+  // estes testes conferem a área por RAIO da cidade; o modo "Paraná inteiro" é testado em api.test.ts
+  (await import('../server/db.ts')).setSetting('coverage_mode', 'raio');
 });
 after(async () => { await close(); });
 
@@ -142,6 +144,35 @@ test('fora da área de cobertura é recusado', async () => {
     origin: ORIGIN, dest: { lat: -25.5, lng: -54.5, text: 'Foz do Iguaçu' },
   });
   assert.equal(r.status, 422);
+});
+
+test('área de atendimento "Paraná inteiro": aceita outras cidades do PR, recusa fora do estado', async () => {
+  const { setSetting } = await import('../server/db.ts');
+  const { inParana } = await import('../server/geo.ts');
+  // padrão do app publicado é o Paraná inteiro
+  const dbm = await import('../server/db.ts');
+  dbm.db.prepare(`DELETE FROM app_settings WHERE key = 'coverage_mode'`).run();
+  assert.equal(dbm.getSetting('coverage_mode'), 'estado');
+  try {
+    // Assis → Cascavel (outra cidade do PR): cota normalmente
+    const ok = await passenger.req('POST', '/api/quotes', { origin: ORIGIN, dest: { lat: -24.9555, lng: -53.4552, text: 'Cascavel' } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    // Paraguai: recusado
+    const py = await passenger.req('POST', '/api/quotes', { origin: ORIGIN, dest: { lat: -25.5097, lng: -54.6111, text: 'Ciudad del Este' } });
+    assert.equal(py.status, 422);
+    assert.match(py.data.error, /Paraná/);
+    // embarque fora do estado (São Paulo): recusado
+    const sp = await passenger.req('POST', '/api/quotes', { origin: { lat: -23.55, lng: -46.63, text: 'São Paulo' }, dest: ORIGIN });
+    assert.equal(sp.status, 422);
+    const rev = await passenger.req('GET', '/api/geo/reverse?lat=-25.4284&lng=-49.2733');
+    assert.equal(rev.data.in_coverage, true, 'Curitiba dentro');
+    for (const [la, ln, exp, n] of [
+      [-25.5205, -48.5095, true, 'Paranaguá'], [-25.565, -48.315, true, 'Ilha do Mel'], [-25.5163, -54.5854, true, 'Foz do Iguaçu'],
+      [-23.3045, -51.1696, true, 'Londrina'], [-24.0806, -54.2566, true, 'Guaíra'], [-26.2273, -51.0873, true, 'União da Vitória'],
+      [-25.5991, -54.5736, false, 'Puerto Iguazú'], [-22.9797, -49.8697, false, 'Ourinhos'], [-26.3045, -48.8487, false, 'Joinville'],
+      [-23.9381, -54.281, false, 'Mundo Novo'], [-25.0144, -47.9341, false, 'Cananéia'],
+    ] as [number, number, boolean, string][]) assert.equal(inParana(la, ln), exp, n);
+  } finally { setSetting('coverage_mode', 'raio'); }
 });
 
 /* ================= cadastro do mototaxista ================= */

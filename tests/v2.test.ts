@@ -92,6 +92,8 @@ before(async () => {
   close = s.close;
   // estes testes conferem a tarifa NORMAL: a noturna (por horário) é testada em tarifa-noturna.test.ts
   (await import('../server/db.ts')).setSetting('night_fare_enabled', '0');
+  // estes testes conferem a área por RAIO da cidade; o modo "Paraná inteiro" é testado em api.test.ts
+  (await import('../server/db.ts')).setSetting('coverage_mode', 'raio');
 
   await pax.req('POST', '/api/auth/register', {
     role: 'passenger', accept_terms: true, name: 'Ana Passageira', phone: '(44) 90000-1111',
@@ -2293,6 +2295,32 @@ test('Google: a busca acha lojas pelo nome, junto com a base local, só na área
       assert.equal(p.data.place.in_coverage, false);
       assert.ok(p.data.place.distance_m > 12000);
     });
+
+    // Paraná inteiro: a busca vai ao estado todo, perto de quem procura (Curitiba),
+    // sem as ruas da base de Assis; sem posição, fica restrita à caixa do Paraná
+    dbMod.setSetting('coverage_mode', 'estado');
+    try {
+      await withFakeGoogle({ google: fakeGoogleOk }, async calls => {
+        const r = await pax.req('GET', '/api/geo/search?q=farmacia&lat=-25.4284&lng=-49.2733');
+        assert.equal(r.status, 200);
+        assert.ok(!r.data.results.some((x: any) => x.source === 'local'), 'longe de Assis: sem a base local');
+        const c = calls.google.at(-1);
+        assert.deepEqual(c.body.locationBias.circle.center, { latitude: -25.4284, longitude: -49.2733 });
+        assert.equal(c.body.locationRestriction, undefined);
+        await pax.req('GET', '/api/geo/search?q=farmaciaa');
+        const c2 = calls.google.at(-1);
+        assert.ok(c2.body.locationRestriction.rectangle, 'sem posição: caixa do Paraná');
+        assert.ok(c2.body.locationRestriction.rectangle.low.latitude < -26.5);
+      });
+      await withFakeGoogle({
+        google: r => r.url.pathname.startsWith('/v1/places/')
+          ? { body: { id: 'x', location: { latitude: -24.95, longitude: -53.46 }, formattedAddress: 'Av. Brasil, 100 - Cascavel - PR' } }
+          : fakeGoogleOk(r),
+      }, async () => {
+        const p = await pax.req('GET', '/api/geo/place?place_id=ChIJ-loja-de-cascavel-0001&text=Loja');
+        assert.equal(p.data.place.in_coverage, true, 'Cascavel está no Paraná');
+      });
+    } finally { dbMod.setSetting('coverage_mode', 'raio'); }
 
     // Google fora do ar: a busca continua com a base, sem erro
     await withFakeGoogle({ google: () => ({ status: 503, body: {} }) }, async () => {

@@ -24,6 +24,10 @@
 import { getCredential, getSetting, getSettingNum } from './db.ts';
 import { cacheGet, cacheSet } from './mapbox.ts';
 import { googleAllowed, countGoogle } from './geo-usage.ts';
+import { PARANA_BBOX } from './data/parana.ts';
+
+/** Área de atendimento (ver geo.ts): 'estado' = Paraná inteiro. */
+const coverageMode = () => (getSetting('coverage_mode') === 'raio' ? 'raio' : 'estado');
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const PLACES_AUTOCOMPLETE_URL = 'https://places.googleapis.com/v1/places:autocomplete';
@@ -209,7 +213,7 @@ export function cleanSession(s?: string | null): string | undefined {
  * numa única sessão de cobrança.
  */
 export async function googleAutocomplete(input: string, sessionToken?: string,
-  timeoutMs = 2500): Promise<GooglePrediction[] | null> {
+  timeoutMs = 2500, near?: { lat: number; lng: number } | null): Promise<GooglePrediction[] | null> {
   const key = serverKey();
   if (!key) return null;
   if (!googleAllowed('autocomplete')) return null;
@@ -226,10 +230,15 @@ export async function googleAutocomplete(input: string, sessionToken?: string,
       languageCode: 'pt-BR',
       regionCode: 'BR',
       includedRegionCodes: ['br'],
-      origin: { latitude: cLat, longitude: cLng },
-      locationRestriction: {
-        circle: { center: { latitude: cLat, longitude: cLng }, radius },
-      },
+      origin: { latitude: near?.lat ?? cLat, longitude: near?.lng ?? cLng },
+      // Paraná inteiro: o estado todo, priorizando perto de quem procura; senão, o raio da cidade
+      ...(coverageMode() === 'estado'
+        ? near
+          ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50000 } } }
+          : { locationRestriction: { rectangle: {
+            low: { latitude: PARANA_BBOX[1], longitude: PARANA_BBOX[0] },
+            high: { latitude: PARANA_BBOX[3], longitude: PARANA_BBOX[2] } } } }
+        : { locationRestriction: { circle: { center: { latitude: cLat, longitude: cLng }, radius } } }),
       ...(sessionToken ? { sessionToken } : {}),
     }),
     signal: AbortSignal.timeout(timeoutMs),

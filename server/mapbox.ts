@@ -21,6 +21,10 @@
 import crypto from 'node:crypto';
 import { db, getCredential, getSetting, getSettingNum } from './db.ts';
 import { now } from './util.ts';
+import { PARANA_BBOX } from './data/parana.ts';
+
+/** Área de atendimento (ver geo.ts): 'estado' = Paraná inteiro. */
+const coverageMode = () => (getSetting('coverage_mode') === 'raio' ? 'raio' : 'estado');
 
 function apiBase(): string {
   return (process.env.MAPBOX_API_BASE || 'https://api.mapbox.com').replace(/\/+$/, '');
@@ -209,7 +213,7 @@ function featureToPlace(f: any): MapboxPlace | null {
  * a rua de mesmo nome do município vizinho apareça, e `proximity` puxa
  * para o centro da cidade.
  */
-export async function mapboxSearch(input: string): Promise<MapboxPlace[] | null> {
+export async function mapboxSearch(input: string, near?: { lat: number; lng: number } | null): Promise<MapboxPlace[] | null> {
   const token = serverToken();
   if (!token) return null;
 
@@ -226,8 +230,9 @@ export async function mapboxSearch(input: string): Promise<MapboxPlace[] | null>
     q,
     country: 'br',
     language: 'pt',
-    proximity: `${cLng},${cLat}`,
-    bbox: [cLng - dLng, cLat - dLat, cLng + dLng, cLat + dLat].map(n => n.toFixed(5)).join(','),
+    proximity: `${near?.lng ?? cLng},${near?.lat ?? cLat}`,
+    // Paraná inteiro: caixa do estado; senão, a caixa da cidade
+    bbox: (coverageMode() === 'estado' ? PARANA_BBOX : [cLng - dLng, cLat - dLat, cLng + dLng, cLat + dLat]).map(n => n.toFixed(5)).join(','),
     types: 'address,street,neighborhood,locality',
     autocomplete: 'true',
     limit: '8',
