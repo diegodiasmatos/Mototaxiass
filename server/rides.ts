@@ -9,6 +9,7 @@ import { getFare, allFares, computePriceCents, splitCommission, priceAt, applySu
 import {
   route as computeRoute, searchAddress, reverseGeocode, assertInCoverage, resolvePlace,
   searchSuggestions,
+  inCoverage,
 } from './geo.ts';
 import { notify, notifyAdmins, sseSend, sseSendMany } from './notify.ts';
 import {
@@ -806,7 +807,7 @@ export const rideRoutes: Route[] = [
     const rev = await reverseGeocode(lat, lng);
     json(res, 200, {
       ...rev, lat, lng, distance_m: dist,
-      in_coverage: dist <= getSettingNum('coverage_radius_km') * 1000,
+      in_coverage: inCoverage(lat, lng),
     });
   }),
 

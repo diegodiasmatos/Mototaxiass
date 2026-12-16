@@ -224,7 +224,7 @@ export const adminRoutes: Route[] = [
 
   route('PUT /api/admin/settings', 'admin', async ({ req, res, user }) => {
     const b = await readBody(req);
-    const EDITABLE = ['city_name', 'center_lat', 'center_lng', 'coverage_radius_km',
+    const EDITABLE = ['city_name', 'center_lat', 'center_lng', 'coverage_radius_km', 'coverage_mode',
       'dispatch_radius_km', 'commission_pct', 'quote_ttl_min', 'loc_fresh_s', 'request_timeout_min',
       // dados da empresa nos Termos e na Política de Privacidade
       'company_name', 'company_cnpj', 'company_address', 'company_contact', 'dpo_contact', 'legal_reviewed',
@@ -280,6 +280,7 @@ export const adminRoutes: Route[] = [
         && !Number.isFinite(Number(v))) {
         throw new ApiError(400, `Valor numérico inválido em ${k}.`);
       }
+      if (k === 'coverage_mode' && !['estado', 'raio'].includes(v)) throw new ApiError(400, 'Área de atendimento inválida.');
       if (k === 'commission_pct') {
         const n = Number(v);
         if (n < 0 || n > 50) throw new ApiError(400, 'Comissão deve estar entre 0% e 50%.');
@@ -725,10 +726,8 @@ export const adminRoutes: Route[] = [
     const tags = b.tags ? String(b.tags).slice(0, 200) : null;
     const detail = b.detail ? String(b.detail).slice(0, 200) : null;
     const lat = reqNum(b.lat, 'lat'), lng = reqNum(b.lng, 'lng');
-    const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
-    const radius = getSettingNum('coverage_radius_km') * 1000;
-    const { haversineM } = await import('./util.ts');
-    if (haversineM(lat, lng, cLat, cLng) > radius) {
+    const { inCoverage } = await import('./geo.ts');
+    if (!inCoverage(lat, lng)) {
       throw new ApiError(422, 'O ponto está fora da área de cobertura.');
     }
     // Já existe? Não sobrescreve sem a central confirmar (antes trocava em silêncio)

@@ -1513,7 +1513,12 @@ async function secSettings() {
         <div class="field"><label>Comissão da plataforma (%)</label><input class="input" id="st-comm" type="number" min="0" max="50" step="0.5" value="${st.commission_pct}"></div>
         <div class="field"><label>Centro — latitude</label><input class="input" id="st-lat" value="${st.center_lat}"></div>
         <div class="field"><label>Centro — longitude</label><input class="input" id="st-lng" value="${st.center_lng}"></div>
-        <div class="field"><label>Raio de cobertura (km)</label><input class="input" id="st-radius" type="number" min="1" value="${st.coverage_radius_km}"></div>
+        <div class="field"><label for="st-covmode">Área de atendimento (onde dá para pedir corrida)</label>
+          <select class="input" id="st-covmode">
+            <option value="estado" ${(st.coverage_mode || 'estado') === 'estado' ? 'selected' : ''}>Paraná inteiro</option>
+            <option value="raio" ${st.coverage_mode === 'raio' ? 'selected' : ''}>Só o raio abaixo, a partir do centro da cidade</option>
+          </select></div>
+        <div class="field"><label>Raio de cobertura (km) — vale no modo "raio"</label><input class="input" id="st-radius" type="number" min="1" value="${st.coverage_radius_km}"></div>
         <div class="field"><label>Raio de despacho (km)</label><input class="input" id="st-dispatch" type="number" min="1" value="${st.dispatch_radius_km}"></div>
         <div class="field"><label>Validade da cotação (min)</label><input class="input" id="st-ttl" type="number" min="1" value="${st.quote_ttl_min}"></div>
         <div class="field"><label>Prazo de análise de cadastro (h)</label><input class="input" id="st-sla" type="number" min="1" value="${st.review_sla_hours}"></div>
@@ -1621,7 +1626,7 @@ async function secSettings() {
         settings: {
           city_name: $('#st-city').value, commission_pct: $('#st-comm').value,
           center_lat: $('#st-lat').value, center_lng: $('#st-lng').value,
-          coverage_radius_km: $('#st-radius').value, dispatch_radius_km: $('#st-dispatch').value,
+          coverage_radius_km: $('#st-radius').value, coverage_mode: $('#st-covmode').value, dispatch_radius_km: $('#st-dispatch').value,
           quote_ttl_min: $('#st-ttl').value, review_sla_hours: $('#st-sla').value,
           confirm_window_s: $('#st-confirm').value,
           driver_debt_limit_cents: String(Math.round(parseFloat($('#st-debt').value) * 100)),

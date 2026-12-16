@@ -5,6 +5,7 @@ import {
   googleEnabled, googleRoute, googleAutocomplete, googlePlaceDetails, googleReverse,
 } from './google-maps.ts';
 import { searchBase, nearestBase, referencePlaces, neighbourhoods } from './address-base.ts';
+import { PARANA, PARANA_BBOX } from './data/parana.ts';
 import { locateHouseNumber } from './house-number.ts';
 
 const UA = 'VAIRO/1.0 (mototaxi em Assis Chateaubriand-PR; +https://assis-mototaxi.fly.dev)';
@@ -179,9 +180,51 @@ function normalize(s: string): string {
 function decorate(text: string, lat: number, lng: number,
   source: GeoSearchResult['source']): GeoSearchResult {
   const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
-  const radius = getSettingNum('coverage_radius_km') * 1000;
   const distance_m = Math.round(haversineM(lat, lng, cLat, cLng));
-  return { text, lat, lng, distance_m, in_coverage: distance_m <= radius, source };
+  return { text, lat, lng, distance_m, in_coverage: inCoverage(lat, lng), source };
+}
+
+// ---------------------------------------------------------------
+// Área de atendimento
+// ---------------------------------------------------------------
+
+/**
+ * `coverage_mode` (central → Configurações):
+ *  - estado: qualquer ponto dentro do Paraná (contorno oficial do IBGE);
+ *  - raio:   até `coverage_radius_km` do centro da cidade (como era antes).
+ */
+export function coverageMode(): 'estado' | 'raio' {
+  return getSetting('coverage_mode') === 'raio' ? 'raio' : 'estado';
+}
+
+/** Ponto dentro de um anel [lng, lat][] (raio cruzando as arestas). */
+function inRing(lng: number, lat: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Dentro do Paraná? (multipolígono: continente e ilhas; buracos respeitados) */
+export function inParana(lat: number, lng: number): boolean {
+  const [minLng, minLat, maxLng, maxLat] = PARANA_BBOX;
+  if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) return false;
+  return PARANA.some(poly => inRing(lng, lat, poly[0]) && !poly.slice(1).some(hole => inRing(lng, lat, hole)));
+}
+
+/** O ponto está na área de atendimento configurada? */
+export function inCoverage(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (coverageMode() === 'estado' && PARANA.length) return inParana(lat, lng);   // sem contorno carregado: usa o raio
+  const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
+  return haversineM(lat, lng, cLat, cLng) <= getSettingNum('coverage_radius_km') * 1000;
+}
+
+/** Nome da área para as mensagens ("Paraná" ou a cidade). */
+export function coverageName(): string {
+  return coverageMode() === 'estado' && PARANA.length ? 'Paraná' : getSetting('city_name');
 }
 
 /**
@@ -511,15 +554,11 @@ export async function reverseGeocode(lat: number, lng: number):
 
 /** Valida que o ponto está dentro da área de cobertura configurada. */
 export function assertInCoverage(p: GeoPoint, label: string): void {
-  const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
-  const radius = getSettingNum('coverage_radius_km') * 1000;
   if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) ||
       Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) {
     throw new ApiError(400, `Coordenadas inválidas em ${label}.`);
   }
-  const d = haversineM(p.lat, p.lng, cLat, cLng);
-  if (d > radius) {
-    throw new ApiError(422,
-      `O ponto de ${label} está fora da área de cobertura (${getSetting('city_name')}).`);
+  if (!inCoverage(p.lat, p.lng)) {
+    throw new ApiError(422, `O ponto de ${label} está fora da área de atendimento (${coverageName()}).`);
   }
 }

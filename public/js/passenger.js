@@ -635,7 +635,7 @@ function bindHome() {
       : await getPosition();
     const rev = await api(`/api/geo/reverse?lat=${pos.lat}&lng=${pos.lng}`)
       .catch(() => ({ text: 'Minha localização atual', in_coverage: true }));
-    if (!rev.in_coverage) throw new Error('Você está fora da área de atendimento da cidade.');
+    if (!rev.in_coverage) throw new Error('Você está fora da área de atendimento da VAIRO.');
     S.origin = { ...pos, text: rev.text };
     S.originConfirmed = true;
     $('#in-origin').value = rev.text;

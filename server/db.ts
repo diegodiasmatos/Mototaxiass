@@ -933,6 +933,8 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   center_lat: '-24.4156',
   center_lng: '-53.5216',
   coverage_radius_km: '12',
+  // área onde dá para pedir corrida: 'estado' = Paraná inteiro (contorno do IBGE); 'raio' = coverage_radius_km do centro
+  coverage_mode: 'estado',
   dispatch_radius_km: '10',
   commission_pct: '15',
   quote_ttl_min: '10',
