@@ -788,11 +788,17 @@ function setupAutocomplete(input, list, onPick, onEdit) {
    * O OpenStreetMap público (Nominatim) só entra quando a pessoa pede — Enter
    * ou "Buscar no OpenStreetMap" —, como manda a política de uso dele.
    */
+  /** Onde a pessoa está (embarque escolhido ou GPS): a busca começa por perto. */
+  function nearParam() {
+    const p = S.origin?.lat != null ? S.origin : S.gps?.lat != null ? S.gps : null;
+    return p ? `&lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}` : '';
+  }
+
   async function runSearch(q, sess, deep) {
     if (deep) { list.innerHTML = '<button type="button" disabled>Buscando no OpenStreetMap…</button>'; list.hidden = false; }
     try {
       const { results } = await api(`/api/geo/search?q=${encodeURIComponent(q)}`
-        + `&session=${encodeURIComponent(sess || '')}${deep ? '&deep=1' : ''}`);
+        + `&session=${encodeURIComponent(sess || '')}${deep ? '&deep=1' : ''}${nearParam()}`);
       if (q !== lastQuery) return;          // a pessoa já digitou outra coisa
       const more = deep ? '' : `<button type="button" class="ac-deep" data-deep>🔎 Não achou? Buscar no OpenStreetMap</button>`;
       if (!results.length) {

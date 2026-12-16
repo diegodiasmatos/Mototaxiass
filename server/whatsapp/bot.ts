@@ -372,7 +372,8 @@ async function pickPlace(m: Inbound, sess: any, which: 'origem' | 'destino'): Pr
     return;
   }
   const { searchAddress } = await import('../geo.ts');
-  const found = (await searchAddress(q)).filter(x => x.in_coverage !== false).slice(0, 8);
+  // destino: procura perto do embarque (Paraná inteiro)
+  const found = (await searchAddress(q, undefined, false, which === 'destino' ? data.origem : null)).filter(x => x.in_coverage !== false).slice(0, 8);
   if (!found.length) {
     text(m.phone, T(m.phone, 'nao_achei', { busca: q.slice(0, 80) }));
     stuck(m.phone);

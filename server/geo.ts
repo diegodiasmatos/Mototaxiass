@@ -5,7 +5,7 @@ import {
   googleEnabled, googleRoute, googleAutocomplete, googlePlaceDetails, googleReverse,
 } from './google-maps.ts';
 import { searchBase, nearestBase, referencePlaces, neighbourhoods } from './address-base.ts';
-import { PARANA, PARANA_BBOX } from './data/parana.ts';
+import { PARANA, PARANA_BBOX, SAO_PAULO, SANTA_CATARINA, MATO_GROSSO_DO_SUL, PARAGUAI, ARGENTINA } from './data/parana.ts';
 import { locateHouseNumber } from './house-number.ts';
 
 const UA = 'VAIRO/1.0 (mototaxi em Assis Chateaubriand-PR; +https://assis-mototaxi.fly.dev)';
@@ -178,8 +178,9 @@ function normalize(s: string): string {
 }
 
 function decorate(text: string, lat: number, lng: number,
-  source: GeoSearchResult['source']): GeoSearchResult {
-  const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
+  source: GeoSearchResult['source'], near?: GeoPoint | null): GeoSearchResult {
+  // distância até quem procura (Paraná inteiro) ou até o centro da cidade
+  const cLat = near?.lat ?? getSettingNum('center_lat'), cLng = near?.lng ?? getSettingNum('center_lng');
   const distance_m = Math.round(haversineM(lat, lng, cLat, cLng));
   return { text, lat, lng, distance_m, in_coverage: inCoverage(lat, lng), source };
 }
@@ -207,11 +208,43 @@ function inRing(lng: number, lat: number, ring: number[][]): boolean {
   return inside;
 }
 
-/** Dentro do Paraná? (multipolígono: continente e ilhas; buracos respeitados) */
+function inPolys(lat: number, lng: number, polys: number[][][][]): boolean {
+  return polys.some(poly => inRing(lng, lat, poly[0]) && !poly.slice(1).some(hole => inRing(lng, lat, hole)));
+}
+
+/** Distância (km) do ponto até a borda mais próxima dos polígonos (0 se dentro). */
+function distToPolysKm(lat: number, lng: number, polys: number[][][][]): number {
+  if (inPolys(lat, lng, polys)) return 0;
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180), ky = 110.57;
+  let best = Infinity;
+  for (const poly of polys) for (const ring of poly) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const ax = (ring[j][0] - lng) * kx, ay = (ring[j][1] - lat) * ky;
+      const bx = (ring[i][0] - lng) * kx, by = (ring[i][1] - lat) * ky;
+      const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+      best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+    }
+  }
+  return best;
+}
+
+/**
+ * Dentro do Paraná? O contorno disponível (1:50 mi) é simplificado, então:
+ *  - fora sempre: Paraguai e Argentina (fronteira mais precisa, 1:10 mi);
+ *  - dentro do contorno: sim;
+ *  - litoral (baías, ilhas como a Ilha do Mel): até 12 km do contorno, fora de SP e SC;
+ *  - demais divisas: até 3,5 km do contorno, fora de MS (cidades coladas na divisa,
+ *    como União da Vitória/Porto União, podem ficar dos dois lados).
+ */
 export function inParana(lat: number, lng: number): boolean {
   const [minLng, minLat, maxLng, maxLat] = PARANA_BBOX;
-  if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) return false;
-  return PARANA.some(poly => inRing(lng, lat, poly[0]) && !poly.slice(1).some(hole => inRing(lng, lat, hole)));
+  if (lng < minLng - 0.15 || lng > maxLng + 0.15 || lat < minLat - 0.15 || lat > maxLat + 0.15) return false;
+  if (inPolys(lat, lng, PARAGUAI) || inPolys(lat, lng, ARGENTINA)) return false;
+  const d = distToPolysKm(lat, lng, PARANA);
+  if (d === 0) return true;
+  if (lng > -49.2 && d <= 12) return !inPolys(lat, lng, SAO_PAULO) && !inPolys(lat, lng, SANTA_CATARINA);
+  return d <= 3.5 && !inPolys(lat, lng, MATO_GROSSO_DO_SUL);
 }
 
 /** O ponto está na área de atendimento configurada? */
@@ -244,8 +277,14 @@ export function coverageName(): string {
  * `sessionToken` identifica a digitação de uma pessoa: o Google cobra a
  * digitação + a escolha como uma sessão só.
  */
-export async function searchAddress(q: string, sessionToken?: string, deep = false): Promise<GeoSearchResult[]> {
+export async function searchAddress(q: string, sessionToken?: string, deep = false,
+  nearIn?: GeoPoint | null): Promise<GeoSearchResult[]> {
   const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
+  // Paraná inteiro: a busca prioriza onde a pessoa está (GPS, embarque ou mapa);
+  // longe da cidade-sede, a base local (ruas de Assis) não entra.
+  const near = nearIn && coverageMode() === 'estado' && inCoverage(nearIn.lat, nearIn.lng) ? nearIn : null;
+  const nearCity = !near || haversineM(near.lat, near.lng, cLat, cLng) <= (getSettingNum('coverage_radius_km') + 15) * 1000;
+  const dec = (t: string, la: number, ln: number, src: GeoSearchResult['source']) => decorate(t, la, ln, src, near);
   const cityFull = getSetting('city_name');              // "Assis Chateaubriand - PR"
   const cityName = cityFull.split('-')[0].trim();        // "Assis Chateaubriand"
   const qn = normalize(q);
@@ -254,7 +293,7 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
   // 1) base local de endereços (todas as ruas/bairros/locais da cidade,
   //    importados do OpenStreetMap). Instantânea e completa; quando tem
   //    resultado suficiente, nem precisamos de serviço externo.
-  for (const hit of searchBase(q)) {
+  for (const hit of nearCity ? searchBase(q) : []) {
     const label = hit.kind === 'rua' ? hit.name
       : hit.kind === 'bairro' ? `${hit.name} (bairro)` : hit.name;
     const line = [
@@ -262,7 +301,7 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
       hit.detail,
       cityName,
     ].filter(Boolean).join(', ');
-    const item = decorate(line, hit.lat, hit.lng, 'local');
+    const item = dec(line, hit.lat, hit.lng, 'local');
     item.kind = hit.kind;
     if (hit.number) {
       item.street = hit.name;
@@ -283,7 +322,7 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
     if (alvo) {
       const loc = await locateHouseNumber(alvo.street!, Number(alvo.number), alvo);
       if (loc) {
-        const exato = decorate(alvo.text, loc.lat, loc.lng, 'local');
+        const exato = dec(alvo.text, loc.lat, loc.lng, 'local');
         Object.assign(alvo, {
           lat: exato.lat, lng: exato.lng, distance_m: exato.distance_m,
           in_coverage: exato.in_coverage, number_how: 'localizado', approx: false,
@@ -299,7 +338,7 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
       // já listado pela base com o MESMO nome (não basta começar igual:
       // "Centro de Eventos" não é o bairro Centro)
       if (results.some(x => normalize(x.text).split(',')[0].replace(/\s*\(bairro\)$/, '') === normalize(p.name))) continue;
-      const item = decorate(`${p.name}, ${cityName}`, p.lat, p.lng, 'local');
+      const item = dec(`${p.name}, ${cityName}`, p.lat, p.lng, 'local');
       item.kind = /\bbairro\b/.test(p.tags || '') || p.name === 'Centro' ? 'bairro' : 'local';
       if (item.kind === 'bairro') item.approx = true;
       // nome digitado por inteiro ("centro"): vai para o topo da lista
@@ -314,7 +353,7 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
     [...results.filter(x => x.in_coverage), ...results.filter(x => !x.in_coverage)];
   if (!offline() && googleEnabled() && !results.some(x => x.number)) {
     try {
-      const preds = await googleAutocomplete(q, sessionToken);
+      const preds = await googleAutocomplete(q, sessionToken, undefined, near);
       // Com o Google respondendo, os estabelecimentos vêm DELE: os da base
       // (cadastro da central, lote da Receita, OpenStreetMap) só aparecem
       // quando o Google falha, passa do teto do mês ou não acha nada.
@@ -350,12 +389,12 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
   //    limitado à caixa da área atendida.
   if (!offline() && mapboxEnabled()) {
     try {
-      const found = await mapboxSearch(q);
+      const found = await mapboxSearch(q, near);
       if (found?.length) {
         for (const p of found) {
           // mesmo ponto que um local já listado: não repete
           if (results.some(x => haversineM(x.lat, x.lng, p.lat, p.lng) < 40)) continue;
-          const item = decorate(p.text, p.lat, p.lng, 'mapbox');
+          const item = dec(p.text, p.lat, p.lng, 'mapbox');
           item.kind = 'endereco';
           // bairro/localidade: o pino cai no centro da área, não num endereço
           if (!p.exact) item.approx = true;
@@ -376,13 +415,19 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
   if (!offline() && deep && await osmSlot()) {
     const base = process.env.NOMINATIM_BASE || 'https://nominatim.openstreetmap.org';
     const d = 0.22;
-    const attempts = [
+    const attempts = nearCity ? [
       // consulta ancorada na cidade — evita o vizinho com nome parecido
       `${base}/search?format=jsonv2&limit=8&countrycodes=br&addressdetails=1` +
       `&q=${encodeURIComponent(`${q}, ${cityName}, Paraná`)}`,
       // reserva: dentro da caixa geográfica, caso a consulta ancorada falhe
       `${base}/search?format=jsonv2&limit=8&countrycodes=br&addressdetails=1&bounded=1` +
       `&viewbox=${cLng - d},${cLat - d},${cLng + d},${cLat + d}&q=${encodeURIComponent(q)}`,
+    ] : [
+      // outra cidade do Paraná: perto de quem procura, depois o estado todo
+      `${base}/search?format=jsonv2&limit=8&countrycodes=br&addressdetails=1&bounded=1` +
+      `&viewbox=${near!.lng - d},${near!.lat - d},${near!.lng + d},${near!.lat + d}&q=${encodeURIComponent(q)}`,
+      `${base}/search?format=jsonv2&limit=8&countrycodes=br&addressdetails=1` +
+      `&q=${encodeURIComponent(`${q}, Paraná`)}`,
     ];
     for (const [i, url] of attempts.entries()) {
       try {
@@ -406,7 +451,7 @@ export async function searchAddress(q: string, sessionToken?: string, deep = fal
             a.suburb || a.neighbourhood,
             a.city || a.town || a.village || a.municipality,
           ].filter(Boolean).join(', ') || String(p.display_name).split(',').slice(0, 3).join(',');
-          const item = decorate(line, lat, lng, 'osm');
+          const item = dec(line, lat, lng, 'osm');
           item.kind = 'endereco';
           // evita duplicados muito próximos (mesmo ponto vindo das duas consultas)
           if (results.some(x => haversineM(x.lat, x.lng, lat, lng) < 40)) continue;
