@@ -24,7 +24,7 @@
 import { getCredential, getSetting, getSettingNum } from './db.ts';
 import { cacheGet, cacheSet } from './mapbox.ts';
 import { googleAllowed, countGoogle } from './geo-usage.ts';
-import { PARANA_BBOX } from './data/parana.ts';
+import { PARANA_BBOX } from './areas/parana.ts';
 
 /** Área de atendimento (ver geo.ts): 'estado' = Paraná inteiro. */
 const coverageMode = () => (getSetting('coverage_mode') === 'raio' ? 'raio' : 'estado');

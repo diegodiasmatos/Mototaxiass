@@ -5,7 +5,7 @@ import {
   googleEnabled, googleRoute, googleAutocomplete, googlePlaceDetails, googleReverse,
 } from './google-maps.ts';
 import { searchBase, nearestBase, referencePlaces, neighbourhoods } from './address-base.ts';
-import { PARANA, PARANA_BBOX, SAO_PAULO, SANTA_CATARINA, MATO_GROSSO_DO_SUL, PARAGUAI, ARGENTINA } from './data/parana.ts';
+import { PARANA, PARANA_BBOX, SAO_PAULO, SANTA_CATARINA, MATO_GROSSO_DO_SUL, PARAGUAI, ARGENTINA } from './areas/parana.ts';
 import { locateHouseNumber } from './house-number.ts';
 
 const UA = 'VAIRO/1.0 (mototaxi em Assis Chateaubriand-PR; +https://assis-mototaxi.fly.dev)';
