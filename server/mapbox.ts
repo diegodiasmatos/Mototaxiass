@@ -21,7 +21,7 @@
 import crypto from 'node:crypto';
 import { db, getCredential, getSetting, getSettingNum } from './db.ts';
 import { now } from './util.ts';
-import { PARANA_BBOX } from './data/parana.ts';
+import { PARANA_BBOX } from './areas/parana.ts';
 
 /** Área de atendimento (ver geo.ts): 'estado' = Paraná inteiro. */
 const coverageMode = () => (getSetting('coverage_mode') === 'raio' ? 'raio' : 'estado');
