@@ -249,7 +249,7 @@ function bindNav() {
     showScreen(id);
     if (id === 'screen-history') loadHistory();
     if (id === 'screen-profile') {
-      fillProfile(); loadFavorites(); loadSupport();
+      fillProfile(); loadFavorites(); loadSupport(); loadCoupons();
       renderNotificationStatus($('#notif-status'));
     }
   });
@@ -941,8 +941,9 @@ function renderQuotes(r) {
     $$('#quote-cards .cat-card').forEach(x => x.classList.remove('selected'));
     c.classList.add('selected');
     S.selectedQuote = S.quotes.find(q => q.id === c.dataset.id);
-    updateRequestButton();
+    applyCouponToCards();
   });
+  renderQuoteCoupon();
 
   // formas de pagamento reais, vindas do servidor
   const ICONS = { pix: '⚡', cartao: '💳', dinheiro: '💵' };
@@ -991,7 +992,9 @@ function updateRequestButton() {
   btn.disabled = !S.selectedQuote || !S.payment;
   if (!S.selectedQuote) { btn.textContent = 'Escolha a categoria'; return; }
   const label = { pix: 'Pagar com Pix', cartao: 'Pagar com cartão', dinheiro: 'Confirmar (pago em dinheiro)' };
-  btn.textContent = `${label[S.payment] || 'Confirmar'} — ${fmt.money(S.selectedQuote.price_cents)}`;
+  const total = priceWithCoupon(S.selectedQuote.price_cents);
+  btn.textContent = total === 0 ? 'Confirmar corrida grátis 🎟️'
+    : `${label[S.payment] || 'Confirmar'} — ${fmt.money(total)}`;
 }
 
 async function requestRide(btn) {
@@ -999,7 +1002,8 @@ async function requestRide(btn) {
   await withLoading(btn, async () => {
     const r = await api('/api/rides', {
       method: 'POST',
-      body: { quote_id: S.selectedQuote.id, payment_method: S.payment },
+      body: { quote_id: S.selectedQuote.id, payment_method: S.payment,
+        ...(S.coupon && couponDiscount(S.coupon, S.selectedQuote.price_cents) ? { coupon_code: S.coupon.code } : {}) },
     });
     S.activeRide = r.ride;
     if (window.Notification?.permission === 'granted') enablePush();
@@ -1019,6 +1023,7 @@ async function requestRide(btn) {
       } catch { showScreen('screen-home'); }
       return;
     }
+    if (e.code === 'cupom_invalido') { S.coupon = null; renderQuoteCoupon(); return; }   // fica na tela, sem o cupom
     if (e.status === 410 || e.status === 409) showScreen('screen-home');
   });
 }
@@ -1116,7 +1121,8 @@ function renderRide() {
       <div class="li-title">${escapeHtml(r.dest.text)}</div></div></div>
     <div class="row between mt" style="flex-wrap:wrap">
       <span class="chip soft">${fmt.dist(r.distance_m)}</span>
-      <span class="chip soft">${PAY_PT[r.payment_method]}</span>
+      <span class="chip soft">${r.discount_cents && !r.price_cents ? '🎟️ Grátis (cupom)' : PAY_PT[r.payment_method]}</span>
+      ${r.discount_cents ? `<span class="chip soft" title="Cupom ${escapeHtml(r.coupon_code || '')}">🎟️ −${fmt.money(r.discount_cents)}</span>` : ''}
       <span class="chip yellow">${fmt.money(r.price_cents)}</span>
     </div>
     <div class="mt"><span class="gps-chip">🛰️ GPS</span></div>
@@ -1175,7 +1181,8 @@ function renderSafety(r) {
  */
 function renderBoarding(r) {
   const box = $('#ride-boarding');
-  const PAY_HOW = r.payment_method === 'dinheiro'
+  const PAY_HOW = r.discount_cents && !r.price_cents ? 'grátis com o seu cupom'
+    : r.payment_method === 'dinheiro'
     ? `pago em dinheiro ao mototaxista`
     : `já pago por ${PAY_PT[r.payment_method]}`;
 
@@ -1646,4 +1653,130 @@ async function loadSupport() {
       </div></div>`;
     }).join('') : '';
   } catch { }
+}
+
+
+/* ================= cupons ================= */
+/** Desconto do cupom num preço (mesma conta do servidor; o servidor confere). */
+function couponDiscount(c, price) {
+  if (!c) return 0;
+  let d = c.kind === 'percentual' ? Math.floor(price * (c.percent || 0) / 100)
+    : c.kind === 'valor' ? (c.amount_cents || 0) : price;
+  if (c.kind !== 'valor' && c.max_discount_cents) d = Math.min(d, c.max_discount_cents);
+  if (c.min_price_cents && price < c.min_price_cents) return 0;
+  return Math.max(0, Math.min(d, price));
+}
+const priceWithCoupon = price => price - couponDiscount(S.coupon, price);
+
+async function loadCoupons() {
+  const box = $('#coupon-list');
+  if (!box) return;
+  bindCoupons();
+  try {
+    const { coupons } = await api('/api/coupons');
+    S.coupons = coupons;
+    box.innerHTML = coupons.length ? coupons.map(c => `
+      <div class="list-item">
+        <span style="font-size:1.2rem">🎟️</span>
+        <div class="li-main">
+          <div class="li-title">${escapeHtml(c.code)} · ${escapeHtml(c.label)}</div>
+          <div class="li-sub">${c.description ? escapeHtml(c.description) + ' · ' : ''}${c.usable
+            ? `<span style="color:var(--green)">pronto para usar</span>${c.ends_at ? ` · até ${fmt.dt(c.ends_at)}` : ''}`
+            : escapeHtml(c.problem || 'indisponível')}</div>
+        </div>
+        <button class="btn btn-outline btn-sm" data-coupon-del="${c.id}" aria-label="Remover cupom" style="width:auto">✕</button>
+      </div>`).join('') : '<p class="muted small">Nenhum cupom ainda.</p>';
+    $$('[data-coupon-del]').forEach(b => b.onclick = async () => {
+      await api(`/api/coupons/${encodeURIComponent(b.dataset.couponDel)}`, { method: 'DELETE' }).catch(() => { });
+      if (S.coupon?.id === b.dataset.couponDel) S.coupon = null;
+      loadCoupons();
+    });
+  } catch (e) { box.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; }
+}
+
+function bindCoupons() {
+  const f = $('#form-coupon');
+  if (!f || f.dataset.bound) return;
+  f.dataset.bound = '1';
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const code = f.code.value.trim();
+    if (!code) return;
+    await withLoading(f.querySelector('button'), async () => {
+      const r = await api('/api/coupons', { method: 'POST', body: { code } });
+      f.code.value = '';
+      S.coupon = r.coupon;
+      toast(`Cupom ${r.coupon.code} adicionado: ${r.coupon.label}.`, 'ok');
+      loadCoupons();
+    }).catch(() => { });
+  };
+}
+
+/** Escolha do cupom na tela de confirmar a corrida. */
+async function renderQuoteCoupon() {
+  const box = $('#quote-coupon');
+  if (!box) return;
+  try { S.coupons = (await api('/api/coupons')).coupons; } catch { S.coupons = S.coupons || []; }
+  const usable = (S.coupons || []).filter(c => c.usable);
+  if (S.coupon && !usable.some(c => c.id === S.coupon.id)) S.coupon = null;
+  if (S.coupon === undefined) S.coupon = usable[0] || null;     // primeira vez: o cupom mais recente
+  box.innerHTML = `
+    <div class="field" style="margin:0">
+      <label for="coupon-select">🎟️ Cupom de desconto</label>
+      <div class="row" style="gap:6px">
+        <select class="input" id="coupon-select" style="flex:1">
+          <option value="">Sem cupom</option>
+          ${usable.map(c => `<option value="${c.id}" ${S.coupon?.id === c.id ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.label)}</option>`).join('')}
+        </select>
+        <button class="btn btn-outline btn-sm" type="button" id="coupon-add-quick" style="width:auto">+ Código</button>
+      </div>
+      <p class="muted small" id="coupon-note" style="margin-top:4px"></p>
+    </div>`;
+  $('#coupon-select').onchange = e => {
+    S.coupon = usable.find(c => c.id === e.target.value) || null;
+    applyCouponToCards();
+  };
+  $('#coupon-add-quick').onclick = () => {
+    const m = openModal(`
+      <h3>🎟️ Adicionar cupom</h3>
+      <form data-cf>
+        <div class="field"><input class="input" name="code" placeholder="Código do cupom" maxlength="20"
+          autocomplete="off" style="text-transform:uppercase" aria-label="Código do cupom" required></div>
+        <button class="btn btn-primary" type="submit">Aplicar</button>
+        <button class="btn btn-outline mt" type="button" data-no>Voltar</button>
+      </form>`);
+    const f = $('[data-cf]', m);
+    $('[data-no]', m).onclick = () => m.close();
+    setTimeout(() => f.code.focus(), 50);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      await withLoading(f.querySelector('button[type=submit]'), async () => {
+        const r = await api('/api/coupons', { method: 'POST', body: { code: f.code.value } });
+        S.coupon = r.coupon;
+        m.close();
+        toast(`Cupom ${r.coupon.code} aplicado: ${r.coupon.label}.`, 'ok');
+        renderQuoteCoupon();
+      }).catch(() => { });
+    };
+  };
+  applyCouponToCards();
+}
+
+/** Mostra o preço com o desconto em cada categoria e no botão. */
+function applyCouponToCards() {
+  (S.quotes || []).forEach(q => {
+    const el = document.querySelector(`#quote-cards .cat-card[data-id="${q.id}"] .cprice`);
+    if (!el) return;
+    const d = couponDiscount(S.coupon, q.price_cents);
+    el.innerHTML = d ? `<s class="muted small">${fmt.money(q.price_cents)}</s> ${fmt.money(q.price_cents - d)}` : fmt.money(q.price_cents);
+  });
+  const note = $('#coupon-note');
+  if (note) {
+    const q = S.selectedQuote || (S.quotes || [])[0];
+    const d = q ? couponDiscount(S.coupon, q.price_cents) : 0;
+    note.textContent = !S.coupon ? '' : d
+      ? `Desconto de ${fmt.money(d)}${q && d >= q.price_cents ? ' — corrida grátis!' : ''}`
+      : (S.coupon.min_price_cents ? `Vale para corridas a partir de ${fmt.money(S.coupon.min_price_cents)}.` : '');
+  }
+  updateRequestButton();
 }

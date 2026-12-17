@@ -257,10 +257,25 @@ export function postRideFinancials(rideId: string): boolean {
     const test = !!payment?.test_mode;
     const commission = r.commission_cents, driverPart = r.driver_cents;
     const base = { rideId, paymentId: payment?.id, driverId: r.driver_id, testMode: test };
+    // Cupom: o passageiro pagou menos; a VAIRO banca o desconto. O parceiro
+    // recebe igual (comissão e ganho sobre o preço cheio).
+    const discount = Math.max(0, Math.min(r.discount_cents || 0, r.price_cents));
+    const paid = r.price_cents - discount;
     if (r.payment_method === 'dinheiro') {
-      ledger('cobranca', r.price_cents, { ...base, description: 'Recebido em dinheiro diretamente pelo mototaxista' });
+      ledger('cobranca', paid, { ...base, description: discount
+        ? `Recebido em dinheiro pelo mototaxista (corrida de ${r.price_cents} centavos com cupom de ${discount})`
+        : 'Recebido em dinheiro diretamente pelo mototaxista' });
       ledger('comissao', commission, { ...base, description: `Comissão da plataforma (${r.commission_pct}%)` });
-      ledger('divida_comissao', commission, { ...base, description: 'Comissão a descontar do próximo saque (corrida em dinheiro)' });
+      // o parceiro ficou com `paid`; o certo é ficar com driverPart:
+      // deve à plataforma (paid − driverPart) ou a plataforma deve a ele (o contrário)
+      const owes = paid - driverPart;
+      if (owes > 0) {
+        ledger('divida_comissao', owes, { ...base, description: discount
+          ? `Comissão a descontar do próximo saque (${commission} − cupom de ${discount} bancado pela VAIRO)`
+          : 'Comissão a descontar do próximo saque (corrida em dinheiro)' });
+      } else if (owes < 0) {
+        ledger('ajuste_repasse', -owes, { ...base, description: `Cupom de desconto: a VAIRO paga ao mototaxista o que faltou para o ganho dele` });
+      }
       return true;
     }
     if (!payment || payment.status !== 'pago') return false;   // sem confirmação do provedor, nada de crédito
@@ -269,7 +284,9 @@ export function postRideFinancials(rideId: string): boolean {
       ledger('comissao', commission, { ...base, description: 'Comissão retida automaticamente pelo provedor' });
       ledger('repasse_automatico', driverPart, { ...base, description: 'Valor creditado direto na conta do mototaxista' });
     } else {
-      ledger('cobranca', r.price_cents, { ...base, description: `Recebido pela plataforma via ${r.payment_method}` });
+      ledger('cobranca', paid, { ...base, description: discount
+        ? `Recebido pela plataforma via ${r.payment_method} (corrida de ${r.price_cents} centavos com cupom de ${discount})`
+        : `Recebido pela plataforma via ${r.payment_method}` });
       ledger('comissao', commission, { ...base, description: `Comissão da plataforma (${r.commission_pct}%)` });
       ledger('repasse_devido', driverPart, { ...base, description: `Ganho líquido do mototaxista (${100 - r.commission_pct}%)` });
     }

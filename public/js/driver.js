@@ -681,8 +681,12 @@ function renderDrive() {
     ${r.paid_upfront
       ? `<p class="muted small mt">✅ <b>Já pago pela plataforma</b> — não cobre nada do passageiro.
          ${fmt.money(r.driver_cents)} entram no seu saldo após a confirmação.</p>`
+      : r.discount_cents && !r.collect_cash_cents
+      ? `<p class="muted small mt">🎟️ <b>Corrida grátis por cupom</b> — não cobre nada do passageiro.
+         A VAIRO paga você: ${fmt.money(r.driver_cents)} entram no seu saldo após a confirmação.</p>`
       : `<p class="muted small mt">💵 <b>Receba ${fmt.money(r.collect_cash_cents)} em dinheiro</b> do passageiro.
-         A comissão de ${fmt.money(r.commission_cents)} fica registrada como sua dívida com a plataforma.</p>`}
+         ${r.discount_cents ? `🎟️ O passageiro usou um cupom de ${fmt.money(r.discount_cents)}: <b>você recebe igual</b>, a VAIRO cobre o desconto (abatido da sua comissão ou creditado no seu saldo).`
+           : `A comissão de ${fmt.money(r.commission_cents)} fica registrada como sua dívida com a plataforma.`}</p>`}
     <p class="muted small">Valor da corrida: ${fmt.money(r.price_cents)} · Taxa da plataforma: ${fmt.money(r.commission_cents)}</p>`;
 
   const navTarget = toPassenger ? r.origin : r.dest;
@@ -782,9 +786,13 @@ async function completeFlow() {
       ? `<p class="muted mb">Corrida <b>já paga pela plataforma</b> (${PAY_PT[r.payment_method]}).
          Não cobre nada do passageiro.<br>
          Você recebe <b style="font-size:1.15rem;color:var(--green)">${fmt.money(r.driver_cents)}</b>.</p>`
+      : r.discount_cents && !r.collect_cash_cents
+      ? `<p class="muted mb">🎟️ <b>Corrida grátis por cupom</b>: não cobre nada do passageiro.<br>
+         Você recebe <b style="font-size:1.15rem;color:var(--green)">${fmt.money(r.driver_cents)}</b> no saldo, pagos pela VAIRO.</p>`
       : `<p class="muted mb">Receba <b style="font-size:1.2rem">${fmt.money(r.collect_cash_cents)}</b>
          em dinheiro do passageiro.<br>
-         A comissão de ${fmt.money(r.commission_cents)} fica registrada como sua dívida.</p>`}
+         ${r.discount_cents ? `🎟️ Cupom de ${fmt.money(r.discount_cents)}: você recebe igual, a VAIRO cobre o desconto.`
+           : `A comissão de ${fmt.money(r.commission_cents)} fica registrada como sua dívida.`}</p>`}
     <p class="muted small mb">O passageiro vai confirmar a chegada. Sem resposta dele,
     confirmamos automaticamente em poucos segundos.</p>
     <button class="btn btn-green btn-lg" data-ok>Declarar conclusão ✓</button>

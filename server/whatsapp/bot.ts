@@ -27,6 +27,7 @@ import { splitCommission } from '../fares.ts';
 import { getSetting, getSettingNum } from '../db.ts';
 import { isSim, waEnabled, waSend, waSetting, type OutMsg } from './api.ts';
 import { waText } from './messages.ts';
+import { chargeOf } from '../coupons.ts';
 
 // ---------------------------------------------------------------
 // Utilitários
@@ -582,7 +583,7 @@ function onRideNotice(userId: string, kind: string, title: string, opts: any): v
         motorista: String(driver?.name || 'Seu mototaxista').split(' ')[0], avaliacao: rating.replace(/^ · /, ''),
         moto: moto || '—', placa: driver?.moto_plate || '—', codigo: code,
         tempo: eta ? T(phone, 'tempo_chegada', { minutos: eta }) : '',
-        pagamento: r.payment_method === 'dinheiro' ? T(phone, 'pagamento_dinheiro', { valor: brl(r.price_cents) }) : T(phone, 'pagamento_pix'),
+        pagamento: r.payment_method === 'dinheiro' ? T(phone, 'pagamento_dinheiro', { valor: brl(chargeOf(r)) }) : T(phone, 'pagamento_pix'),
       }));
       break;
     }
@@ -653,7 +654,9 @@ export function runDriverFallback(t = now()): number {
     const simRide = !!db.prepare(`SELECT 1 FROM wa_contacts WHERE user_id = ? AND phone LIKE 'sim%'`).get(r.passenger_id);
     if (!simRide && !waEnabled()) continue;    // atendimento desligado: não chama ninguém de verdade
     const split = splitCommission(r.price_cents, r.commission_pct);
-    const pay = r.payment_method === 'dinheiro' ? `💵 Receber ${brl(r.price_cents)} em DINHEIRO` : '✅ JÁ PAGO no Pix';
+    const pay = r.payment_method !== 'dinheiro' ? '✅ JÁ PAGO no Pix'
+      : chargeOf(r) === 0 ? '🎟️ GRÁTIS por cupom (não cobrar; a VAIRO paga você)'
+      : `💵 Receber ${brl(chargeOf(r))} em DINHEIRO${r.discount_cents ? ' (cliente com cupom; você recebe igual)' : ''}`;
     const maps = `https://maps.google.com/?q=${r.origin_lat},${r.origin_lng}`;
     for (const d of drivers) {
       const phone = (simRide ? 'sim' : '') + toWaPhone(d.phone)!;
@@ -700,7 +703,9 @@ async function driverAccept(phone: string, rideId: string): Promise<void> {
   const base = (process.env.PUBLIC_URL || 'https://assis-mototaxi.fly.dev').replace(/\/$/, '');
   text(phone, waText('mot_aceita', {
     cliente: String(pax?.name || 'Cliente').split(' ')[0], embarque: r.origin_text, destino: r.dest_text,
-    pagamento: r.payment_method === 'dinheiro' ? `💵 Receber ${brl(r.price_cents)} em dinheiro` : '✅ Já pago no Pix',
+    pagamento: r.payment_method !== 'dinheiro' ? '✅ Já pago no Pix'
+      : chargeOf(r) === 0 ? '🎟️ Grátis por cupom: não cobre nada (a VAIRO paga você)'
+      : `💵 Receber ${brl(chargeOf(r))} em dinheiro${r.discount_cents ? ' (cliente com cupom; você recebe igual)' : ''}`,
     link: `${base}/motorista`,
   }));
   say(phone, { location: { lat: r.origin_lat, lng: r.origin_lng, name: 'Embarque do cliente', address: r.origin_text } });

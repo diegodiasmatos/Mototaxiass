@@ -75,7 +75,7 @@ const SECTIONS = {
   rides: secRides, finance: secFinance, issues: secIssues,
   payments: secPayments, maps: secMaps, settings: secSettings,
   audit: secAudit, support: secSupport, privacy: secPrivacy, announcements: secAnnouncements,
-  whatsapp: secWhatsapp,
+  whatsapp: secWhatsapp, coupons: secCoupons,
 };
 
 function go(sec) {
@@ -2112,4 +2112,167 @@ async function waTextsEditor() {
     toast(`${r.changed.length} mensagem(ns) salva(s). O robô já usa os textos novos.`, 'ok');
     await waTextsEditor();
   }).catch(() => { });
+}
+
+/* ============ cupons de desconto ============ */
+async function secCoupons() {
+  const { coupons, totals, commission_pct } = await api('/api/admin/coupons');
+  window.__commissionPct = commission_pct;
+  const STATE = {
+    ativo: ['green', 'Ativo'], desativado: ['gray', 'Desativado'], expirado: ['red', 'Expirado'],
+    agendado: ['yellow', 'Agendado'], esgotado: ['red', 'Esgotado'],
+  };
+  main().innerHTML = `
+    <h2 class="mb">🎟️ Cupons</h2>
+    <div class="card">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+        <div><b>${totals.active}</b><div class="muted small">cupons ativos</div></div>
+        <div><b>${totals.uses_completed}</b><div class="muted small">corridas concluídas com cupom</div></div>
+        <div><b>${fmt.money(totals.discount_completed_cents)}</b><div class="muted small">descontos pagos pela VAIRO</div></div>
+      </div>
+      <p class="muted small mt">O cupom só reduz o que o passageiro paga. <b>O mototaxista recebe igual</b>:
+        a comissão e o ganho dele são calculados sobre o preço cheio e a VAIRO cobre o desconto.
+        Em dinheiro, o desconto é abatido da comissão que ele deve; se o cupom for maior que a comissão,
+        a diferença vira crédito no saldo dele.</p>
+      <button class="btn btn-primary mt" type="button" id="cp-new">+ Novo cupom</button>
+    </div>
+    <div class="card">
+      <h3>Cupons</h3>
+      ${coupons.length ? coupons.map(c => `
+        <div class="list-item">
+          <span style="font-size:1.2rem">🎟️</span>
+          <div class="li-main">
+            <div class="li-title">${escapeHtml(c.code)} · ${escapeHtml(c.label)}
+              <span class="pill ${STATE[c.state][0]}">${STATE[c.state][1]}</span></div>
+            <div class="li-sub">${c.description ? escapeHtml(c.description) + ' · ' : ''}${c.uses}${c.max_uses ? `/${c.max_uses}` : ''} uso(s)
+              · ${c.max_per_user} por pessoa${c.first_ride_only ? ' · só 1ª corrida' : ''}
+              ${c.min_price_cents ? ` · a partir de ${fmt.money(c.min_price_cents)}` : ''}
+              ${c.starts_at ? ` · de ${fmt.dt(c.starts_at)}` : ''}${c.ends_at ? ` · até ${fmt.dt(c.ends_at)}` : ''}
+              · descontos: ${fmt.money(c.discount_completed_cents)} · guardado por ${c.saved_by}</div>
+          </div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
+            <button class="btn btn-sm ${c.active ? 'btn-outline' : 'btn-primary'}" data-cp-toggle="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Desativar' : 'Ativar'}</button>
+            <button class="btn btn-outline btn-sm" data-cp-edit="${c.id}">Editar</button>
+            <button class="btn btn-outline btn-sm" data-cp-uses="${c.id}">Usos</button>
+          </div>
+        </div>`).join('') : '<p class="muted small">Nenhum cupom criado ainda.</p>'}
+    </div>`;
+
+  $('#cp-new').onclick = () => couponForm(null);
+  $$('[data-cp-edit]').forEach(b => b.onclick = () => couponForm(coupons.find(c => c.id === b.dataset.cpEdit)));
+  $$('[data-cp-toggle]').forEach(b => b.onclick = () => withLoading(b, async () => {
+    await api(`/api/admin/coupons/${b.dataset.cpToggle}/active`, { method: 'POST', body: { active: b.dataset.on === '1' } });
+    secCoupons();
+  }, { okMsg: b.dataset.on === '1' ? 'Cupom ativado.' : 'Cupom desativado.' }).catch(() => { }));
+  $$('[data-cp-uses]').forEach(b => b.onclick = async () => {
+    const c = coupons.find(x => x.id === b.dataset.cpUses);
+    const { uses } = await api(`/api/admin/coupons/${c.id}/uses`);
+    const ST = { completed: 'concluída', cancelled: 'cancelada (não conta)' };
+    const m = openModal(`
+      <h3>Usos do cupom ${escapeHtml(c.code)}</h3>
+      ${uses.length ? `<table class="tbl"><thead><tr><th>Quando</th><th>Passageiro</th><th>Mototaxista</th><th>Corrida</th><th>Desconto</th><th>Situação</th></tr></thead><tbody>
+        ${uses.map(u => `<tr>
+          <td data-l="Quando" class="small">${fmt.dt(u.created_at)}</td>
+          <td data-l="Passageiro" class="small">${escapeHtml(u.passenger_name || '')}</td>
+          <td data-l="Mototaxista" class="small">${escapeHtml(u.driver_name || '—')}</td>
+          <td data-l="Corrida" class="small">${fmt.money(u.price_cents)} · ${escapeHtml(u.payment_method)}</td>
+          <td data-l="Desconto" class="small">${fmt.money(u.discount_cents)}</td>
+          <td data-l="Situação" class="small">${escapeHtml(ST[u.status] || 'em andamento')}</td>
+        </tr>`).join('')}</tbody></table>` : '<p class="muted">Ninguém usou ainda.</p>'}
+      <button class="btn btn-outline mt" data-no>Fechar</button>`);
+    $('[data-no]', m).onclick = () => m.close();
+  });
+}
+
+/** Formulário de criar/editar cupom. */
+function couponForm(c) {
+  const toLocal = ms => {
+    if (!ms) return '';
+    const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+    return d.toISOString().slice(0, 16);
+  };
+  const reais = cents => (cents == null ? '' : (cents / 100).toFixed(2).replace('.', ','));
+  const m = openModal(`
+    <h3>${c ? 'Editar cupom ' + escapeHtml(c.code) : 'Novo cupom'}</h3>
+    <form data-cpf>
+      <div class="field"><label>Código (o cliente digita)</label>
+        <input class="input" name="code" maxlength="20" required style="text-transform:uppercase"
+          placeholder="ex.: BEMVINDO" value="${escapeHtml(c?.code || '')}"></div>
+      <div class="field"><label>Descrição para o cliente (opcional)</label>
+        <input class="input" name="description" maxlength="140" placeholder="ex.: Primeira corrida grátis"
+          value="${escapeHtml(c?.description || '')}"></div>
+      <div class="field"><label>Tipo</label>
+        <select class="input" name="kind">
+          <option value="percentual" ${c?.kind === 'percentual' ? 'selected' : ''}>Desconto em % (porcentagem)</option>
+          <option value="valor" ${c?.kind === 'valor' ? 'selected' : ''}>Desconto em R$ (valor fixo)</option>
+          <option value="gratis" ${c?.kind === 'gratis' ? 'selected' : ''}>Corrida grátis</option>
+        </select></div>
+      <div class="field" data-k="percentual"><label>Percentual de desconto (%)</label>
+        <input class="input" name="percent" type="number" min="1" max="100" step="1" value="${c?.percent ?? 10}"></div>
+      <div class="field" data-k="valor"><label>Valor do desconto (R$)</label>
+        <input class="input" name="amount" inputmode="decimal" placeholder="5,00" value="${reais(c?.amount_cents)}"></div>
+      <div class="field" data-k="percentual gratis"><label>Desconto máximo (R$) — opcional</label>
+        <input class="input" name="max_discount" inputmode="decimal" placeholder="ex.: 15,00 (vazio = sem limite)" value="${reais(c?.max_discount_cents)}"></div>
+      <div class="field"><label>Vale para corridas a partir de (R$) — opcional</label>
+        <input class="input" name="min_price" inputmode="decimal" placeholder="vazio = qualquer valor" value="${reais(c?.min_price_cents)}"></div>
+      <div class="row" style="gap:8px">
+        <div class="field" style="flex:1"><label>Início — opcional</label>
+          <input class="input" name="starts_at" type="datetime-local" value="${toLocal(c?.starts_at)}"></div>
+        <div class="field" style="flex:1"><label>Fim — opcional</label>
+          <input class="input" name="ends_at" type="datetime-local" value="${toLocal(c?.ends_at)}"></div>
+      </div>
+      <div class="row" style="gap:8px">
+        <div class="field" style="flex:1"><label>Limite total de usos</label>
+          <input class="input" name="max_uses" type="number" min="1" placeholder="vazio = sem limite" value="${c?.max_uses ?? ''}"></div>
+        <div class="field" style="flex:1"><label>Usos por cliente</label>
+          <input class="input" name="max_per_user" type="number" min="1" value="${c?.max_per_user ?? 1}"></div>
+      </div>
+      <label class="row" style="gap:8px;align-items:center;margin:6px 0">
+        <input type="checkbox" name="first_ride_only" ${c?.first_ride_only ? 'checked' : ''}> Só na primeira corrida do cliente</label>
+      <label class="row" style="gap:8px;align-items:center;margin:6px 0">
+        <input type="checkbox" name="active" ${!c || c.active ? 'checked' : ''}> Ativo (já pode ser usado)</label>
+      <p class="muted small" data-cp-preview></p>
+      <button class="btn btn-primary mt" type="submit">${c ? 'Salvar' : 'Criar cupom'}</button>
+      <button class="btn btn-outline mt" type="button" data-no>Voltar</button>
+    </form>`);
+  const f = $('[data-cpf]', m);
+  const toCents = v => {
+    const t = String(v || '').trim().replace(/\./g, '').replace(',', '.');
+    if (!t) return null;
+    const n = Math.round(Number(t) * 100);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const sync = () => {
+    const k = f.kind.value;
+    $$('[data-k]', m).forEach(el => { el.hidden = !el.dataset.k.split(' ').includes(k); });
+    const ex = 1500;          // exemplo: corrida de R$ 15,00
+    let d = k === 'percentual' ? Math.floor(ex * (Number(f.percent.value) || 0) / 100)
+      : k === 'valor' ? (toCents(f.amount.value) || 0) : ex;
+    const max = toCents(f.max_discount.value);
+    if (k !== 'valor' && max) d = Math.min(d, max);
+    d = Math.max(0, Math.min(d, ex));
+    const comm = Math.round(ex * (window.__commissionPct || 15) / 100);
+    $('[data-cp-preview]', m).innerHTML = `Exemplo numa corrida de ${fmt.money(ex)}: o cliente paga <b>${fmt.money(ex - d)}</b>,
+      o mototaxista recebe <b>${fmt.money(ex - comm)}</b> (igual sem cupom) e a VAIRO fica com ${fmt.money(comm - d)}.`;
+  };
+  f.oninput = sync; f.onchange = sync; sync();
+  $('[data-no]', m).onclick = () => m.close();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const dt = v => (v ? new Date(v).getTime() : null);
+    const body = {
+      code: f.code.value, description: f.description.value, kind: f.kind.value,
+      percent: Number(f.percent.value), amount_cents: toCents(f.amount.value),
+      max_discount_cents: toCents(f.max_discount.value), min_price_cents: toCents(f.min_price.value),
+      starts_at: dt(f.starts_at.value), ends_at: dt(f.ends_at.value),
+      max_uses: f.max_uses.value ? Number(f.max_uses.value) : null,
+      max_per_user: Number(f.max_per_user.value) || 1,
+      first_ride_only: f.first_ride_only.checked, active: f.active.checked,
+    };
+    await withLoading(f.querySelector('button[type=submit]'), async () => {
+      await api(c ? `/api/admin/coupons/${c.id}` : '/api/admin/coupons', { method: c ? 'PUT' : 'POST', body });
+      m.close();
+      secCoupons();
+    }, { okMsg: c ? 'Cupom salvo.' : 'Cupom criado.' }).catch(() => { });
+  };
 }

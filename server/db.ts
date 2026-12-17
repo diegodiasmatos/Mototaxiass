@@ -889,6 +889,55 @@ const MIGRATIONS: { version: number; sql: string; fkOff?: boolean }[] = [
     ALTER TABLE users ADD COLUMN photo_id TEXT;
     `,
   },
+  // ----------------------------------------------------------------
+  // v16 — cupons de desconto. O cupom só reduz o que o PASSAGEIRO paga:
+  // price_cents continua sendo o valor cheio da corrida (comissão e ganho
+  // do mototaxista calculados sobre ele); discount_cents é bancado pela VAIRO.
+  // ----------------------------------------------------------------
+  {
+    version: 16,
+    sql: `
+    CREATE TABLE coupons (
+      id                 TEXT PRIMARY KEY,
+      code               TEXT NOT NULL UNIQUE,          -- maiúsculas, sem espaço
+      description        TEXT,                          -- o que o passageiro vê
+      kind               TEXT NOT NULL CHECK (kind IN ('percentual','valor','gratis')),
+      percent            REAL,                          -- percentual: 1 a 100
+      amount_cents       INTEGER,                       -- valor: desconto fixo
+      max_discount_cents INTEGER,                       -- teto do desconto (percentual e grátis)
+      min_price_cents    INTEGER,                       -- só vale a partir deste preço
+      starts_at          INTEGER,
+      ends_at            INTEGER,
+      max_uses           INTEGER,                       -- total de usos (todas as pessoas)
+      max_per_user       INTEGER NOT NULL DEFAULT 1,
+      first_ride_only    INTEGER NOT NULL DEFAULT 0,
+      active             INTEGER NOT NULL DEFAULT 1,
+      created_by         TEXT,
+      created_at         INTEGER NOT NULL,
+      updated_at         INTEGER NOT NULL
+    );
+    -- um uso por corrida; corrida cancelada não conta como uso
+    CREATE TABLE coupon_redemptions (
+      id            TEXT PRIMARY KEY,
+      coupon_id     TEXT NOT NULL REFERENCES coupons(id),
+      user_id       TEXT NOT NULL REFERENCES users(id),
+      ride_id       TEXT NOT NULL UNIQUE REFERENCES rides(id),
+      discount_cents INTEGER NOT NULL,
+      created_at    INTEGER NOT NULL
+    );
+    CREATE INDEX idx_coupon_red_coupon ON coupon_redemptions(coupon_id);
+    CREATE INDEX idx_coupon_red_user ON coupon_redemptions(user_id, coupon_id);
+    -- cupons que o passageiro guardou na conta
+    CREATE TABLE passenger_coupons (
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      coupon_id  TEXT NOT NULL REFERENCES coupons(id),
+      added_at   INTEGER NOT NULL,
+      PRIMARY KEY (user_id, coupon_id)
+    );
+    ALTER TABLE rides ADD COLUMN coupon_id TEXT;
+    ALTER TABLE rides ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 const DEFAULT_SETTINGS: Record<string, string> = {

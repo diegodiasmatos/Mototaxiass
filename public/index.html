@@ -108,6 +108,7 @@
       <h2>Escolha a categoria</h2>
       <p class="muted small mb" id="quote-summary"></p>
       <div id="quote-cards"></div>
+      <div id="quote-coupon" class="mt"></div>
       <h3 class="mt">Forma de pagamento</h3>
       <div id="pay-options"></div>
       <details class="rules mt" id="quote-rules" open>
@@ -173,6 +174,16 @@
         <div class="field"><label>Telefone</label><input class="input" name="phone"></div>
         <button class="btn btn-primary" type="submit">Salvar alterações</button>
       </form>
+    </div>
+    <div class="card">
+      <h3>🎟️ Cupons</h3>
+      <form id="form-coupon" class="row" style="gap:6px;align-items:stretch">
+        <input class="input" name="code" placeholder="Digite o código do cupom" maxlength="20" autocomplete="off"
+          style="text-transform:uppercase;flex:1" aria-label="Código do cupom">
+        <button class="btn btn-primary" type="submit" style="width:auto">Adicionar</button>
+      </form>
+      <div id="coupon-list" class="mt"></div>
+      <p class="muted small mt">O cupom é aplicado na hora de confirmar a corrida.</p>
     </div>
     <div class="card">
       <h3>⭐ Endereços favoritos</h3>

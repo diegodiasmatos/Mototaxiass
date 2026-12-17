@@ -115,7 +115,9 @@ function rideViewForDriver(r: any): any {
     boarding_confirmed_at: r.boarding_confirmed_at ?? null,
     boarding_locked_until: r.boarding_locked_until > now() ? r.boarding_locked_until : null,
     paid_upfront: r.payment_method !== 'dinheiro',
-    collect_cash_cents: r.payment_method === 'dinheiro' ? r.price_cents : 0,
+    // com cupom o passageiro paga menos; o parceiro recebe igual (a VAIRO completa)
+    collect_cash_cents: r.payment_method === 'dinheiro' ? Math.max(0, r.price_cents - (r.discount_cents || 0)) : 0,
+    discount_cents: r.discount_cents || 0,
     passenger: { name: p?.name?.split(' ')[0] ?? 'Passageiro', photo: photoUrl(p?.photo_id) },
   };
 }

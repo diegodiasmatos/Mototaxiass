@@ -18,6 +18,7 @@ import {
   applyPaymentStatus, splitAvailable, connectedSeller, testPaymentsBlocked, type Method,
 } from './payments.ts';
 import { photoUrl, offerPassenger } from './photos.ts';
+import { applyCouponToRide, chargeOf, couponByCode, couponProblem, discountFor } from './coupons.ts';
 
 /** Cobra antes de despachar ou depois do aceite (necessário para o split). */
 export function chargeAfterAccept(): boolean {
@@ -202,7 +203,10 @@ export function rideViewForPassenger(r: any): any {
     id: r.id, status: r.status, category: r.category,
     origin: { text: r.origin_text, lat: r.origin_lat, lng: r.origin_lng },
     dest: { text: r.dest_text, lat: r.dest_lat, lng: r.dest_lng },
-    distance_m: r.distance_m, duration_s: r.duration_s, price_cents: r.price_cents,
+    // price_cents = o que o PASSAGEIRO paga (com o cupom); full_price_cents = valor cheio
+    distance_m: r.distance_m, duration_s: r.duration_s, price_cents: chargeOf(r),
+    full_price_cents: r.price_cents, discount_cents: r.discount_cents || 0,
+    coupon_code: r.coupon_id ? (db.prepare('SELECT code FROM coupons WHERE id = ?').get(r.coupon_id) as any)?.code ?? null : null,
     payment_method: r.payment_method, payment_status: r.payment_status,
     payment: paymentView(getPaymentByRide(r.id)),
     route_geojson: r.route_geojson ? JSON.parse(r.route_geojson) : null,
@@ -301,10 +305,11 @@ export async function chargeAcceptedRide(ride: any): Promise<void> {
   const passenger = db.prepare('SELECT name, email FROM users WHERE id = ?')
     .get(ride.passenger_id) as any;
   const split = splitCommission(ride.price_cents, ride.commission_pct);
-  const seller = splitAvailable() ? await connectedSeller(ride.driver_id) : null;
+  // com cupom a VAIRO completa o valor do parceiro: a cobrança fica na conta da plataforma
+  const seller = splitAvailable() && !ride.discount_cents ? await connectedSeller(ride.driver_id) : null;
 
   const payment = await createCharge({
-    rideId: ride.id, method: ride.payment_method as Method, amountCents: ride.price_cents,
+    rideId: ride.id, method: ride.payment_method as Method, amountCents: chargeOf(ride),
     payerEmail: passenger.email, payerName: passenger.name,
     description: `Corrida VAIRO ${ride.origin_text} → ${ride.dest_text}`,
     sellerDriverId: seller ? ride.driver_id : undefined,
@@ -609,8 +614,9 @@ export async function createQuotes(userId: string, origin: Place, dest: Place): 
  * Tarifa que mudou desde a cotação: erro com code 'tarifa_mudou'.
  */
 export async function createRideFromQuote(user: SessionUser, quoteId: string, methodIn: unknown,
-  card: { cardToken?: string; cardBrand?: string } = {}): Promise<{ rideId: string; notified: number }> {
-  const method = (['dinheiro', 'pix', 'cartao'].includes(methodIn as string)
+  card: { cardToken?: string; cardBrand?: string } = {},
+  opts: { couponCode?: string } = {}): Promise<{ rideId: string; notified: number }> {
+  let method = (['dinheiro', 'pix', 'cartao'].includes(methodIn as string)
     ? methodIn : 'dinheiro') as Method;
 
   const methodInfo = availableMethods().find(m => m.method === method);
@@ -649,6 +655,17 @@ export async function createRideFromQuote(user: SessionUser, quoteId: string, me
       { code: 'tarifa_mudou' });
   }
 
+  // Cupom: confere antes (a reserva definitiva é dentro da transação).
+  // Cobre a corrida toda: não há o que cobrar — vira "dinheiro" com R$ 0 a receber.
+  let discountPreview = 0;
+  if (opts.couponCode) {
+    const c = couponByCode(opts.couponCode);
+    const problem = couponProblem(c, user.id, q.price_cents);
+    if (problem) throw Object.assign(new ApiError(409, problem), { code: 'cupom_invalido' });
+    discountPreview = discountFor(c!, q.price_cents);
+    if (discountPreview >= q.price_cents) method = 'dinheiro';
+  }
+
   const commissionPct = getSettingNum('commission_pct');
   const rid = id('rid');
   const t = now();
@@ -675,10 +692,15 @@ export async function createRideFromQuote(user: SessionUser, quoteId: string, me
         q.dest_text, q.dest_lat, q.dest_lng, q.distance_m, q.duration_s, q.price_cents,
         commissionPct, method, q.route_geojson, q.route_provider, q.route_mode, t,
         expected.base_price_cents, expected.night_pct, expected.night_cents);
+    if (opts.couponCode) {
+      const { couponId, discount } = applyCouponToRide(opts.couponCode, user.id, rid, q.price_cents);
+      db.prepare('UPDATE rides SET coupon_id = ?, discount_cents = ? WHERE id = ?').run(couponId, discount, rid);
+    }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 
-  rideEvent(rid, 'requested', user.id, `pagamento: ${method}`);
+  const created = getRide(rid);
+  rideEvent(rid, 'requested', user.id, `pagamento: ${method}${created.discount_cents ? ` · cupom −${created.discount_cents} centavos` : ''}`);
 
   if (payLater) {
     const notified = dispatchRide(getRide(rid));
@@ -694,7 +716,7 @@ export async function createRideFromQuote(user: SessionUser, quoteId: string, me
   let payment;
   try {
     payment = await createCharge({
-      rideId: rid, method, amountCents: q.price_cents,
+      rideId: rid, method, amountCents: chargeOf(created),
       payerEmail: user.email, payerName: user.name,
       description: `Corrida VAIRO ${q.origin_text} → ${q.dest_text}`,
       cardToken: card.cardToken,
@@ -852,10 +874,10 @@ export const rideRoutes: Route[] = [
       const r = await createRideFromQuote(user!, quoteId, b.payment_method, {
         cardToken: typeof b.card_token === 'string' ? b.card_token : undefined,
         cardBrand: typeof b.card_brand === 'string' ? b.card_brand : undefined,
-      });
+      }, { couponCode: typeof b.coupon_code === 'string' && b.coupon_code.trim() ? b.coupon_code : undefined });
       json(res, 201, { ride: rideViewForPassenger(getRide(r.rideId)), notified_drivers: r.notified });
     } catch (e: any) {
-      if (e?.code === 'tarifa_mudou') { json(res, 409, { error: e.message, code: e.code }); return; }
+      if (e?.code === 'tarifa_mudou' || e?.code === 'cupom_invalido') { json(res, 409, { error: e.message, code: e.code }); return; }
       throw e;
     }
   }),
