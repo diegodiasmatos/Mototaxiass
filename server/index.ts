@@ -23,6 +23,7 @@ import { empresasRoutes } from './empresas/routes.ts';
 import { initEmpresasDb } from './empresas/schema.ts';
 import { empAccess } from './empresas/core.ts';
 import { whatsappRoutes } from './whatsapp/routes.ts';
+import { couponRoutes } from './coupons.ts';
 import { initWhatsappDb } from './whatsapp/schema.ts';
 import { startWhatsapp } from './whatsapp/bot.ts';
 import { startMaintenance } from './maintenance.ts';
@@ -188,7 +189,7 @@ function bootstrapAdmin(): void {
 }
 
 const ALL_ROUTES: Route[] = [
-  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes, ...whatsappRoutes,
+  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes, ...whatsappRoutes, ...couponRoutes,
 ];
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
