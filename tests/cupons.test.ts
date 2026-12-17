@@ -254,3 +254,17 @@ test('corrida cancelada devolve o cupom; desativado, expirado e "só 1ª corrida
   assert.equal(uses.data.uses.length, 1);
   assert.equal(uses.data.uses[0].passenger_name, 'Ana Cliente');
 });
+
+test('cupom "só na primeira corrida" vale na primeira corrida e não na segunda', async () => {
+  await newCoupon({ code: 'ESTREIA', kind: 'percentual', percent: 20, first_ride_only: true });
+  const nova = actor();
+  assert.equal((await nova.req('POST', '/api/auth/register', { role: 'passenger', accept_terms: true, name: 'Cris Nova',
+    phone: '(44) 90000-2003', email: 'cris@cupom.test', password: 'senha12345' })).status, 201);
+  assert.equal((await nova.req('POST', '/api/coupons', { code: 'ESTREIA' })).status, 201);
+  const { rid } = await rideToEnd(nova, 'dinheiro', 'ESTREIA');
+  assert.ok(rideRow(rid).discount_cents > 0, 'desconto aplicado na 1ª corrida');
+  const q = await quote(nova);
+  const again = await nova.req('POST', '/api/rides', { quote_id: q.id, payment_method: 'dinheiro', coupon_code: 'ESTREIA' });
+  assert.equal(again.status, 409);
+  assert.match(again.data.error, /primeira corrida|já usou/);
+});
