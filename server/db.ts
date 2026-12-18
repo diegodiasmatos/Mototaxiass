@@ -938,6 +938,34 @@ const MIGRATIONS: { version: number; sql: string; fkOff?: boolean }[] = [
     ALTER TABLE rides ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  // ----------------------------------------------------------------
+  // v17 — Indique um amigo: código pessoal do passageiro, registro de quem
+  // indicou quem (a prova) e cupons pessoais (só o dono usa).
+  // ----------------------------------------------------------------
+  {
+    version: 17,
+    sql: `
+    ALTER TABLE users ADD COLUMN referral_code TEXT;
+    CREATE UNIQUE INDEX idx_users_referral_code ON users(referral_code) WHERE referral_code IS NOT NULL;
+    ALTER TABLE coupons ADD COLUMN owner_user_id TEXT;       -- cupom pessoal: só esta pessoa usa
+    ALTER TABLE coupons ADD COLUMN origin TEXT NOT NULL DEFAULT 'central'; -- central, indicacao_premio, indicacao_amigo
+    CREATE TABLE referrals (
+      id               TEXT PRIMARY KEY,
+      referrer_id      TEXT NOT NULL REFERENCES users(id),  -- quem indicou
+      friend_id        TEXT NOT NULL UNIQUE REFERENCES users(id), -- o amigo (uma indicação por conta)
+      code             TEXT NOT NULL,                       -- código usado
+      status           TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','premiada','cancelada')),
+      friend_coupon_id TEXT,                                -- desconto de boas-vindas do amigo
+      reward_coupon_id TEXT,                                -- prêmio de quem indicou
+      reward_ride_id   TEXT,                                -- 1ª corrida concluída do amigo (a prova)
+      created_at       INTEGER NOT NULL,
+      rewarded_at      INTEGER,
+      cancelled_at     INTEGER,
+      cancel_reason    TEXT
+    );
+    CREATE INDEX idx_referrals_referrer ON referrals(referrer_id, status);
+    `,
+  },
 ];
 
 const DEFAULT_SETTINGS: Record<string, string> = {
@@ -984,6 +1012,11 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   coverage_radius_km: '12',
   // área onde dá para pedir corrida: 'estado' = Paraná inteiro (contorno do IBGE); 'raio' = coverage_radius_km do centro
   coverage_mode: 'estado',
+  // Indique um amigo
+  referral_enabled: '1',
+  referral_reward_cents: '1000',   // prêmio de quem indica: corrida grátis até este valor
+  referral_friend_cents: '500',    // desconto do amigo na 1ª corrida (0 = sem desconto)
+  referral_max_month: '10',        // prêmios por pessoa por mês (trava contra abuso)
   dispatch_radius_km: '10',
   commission_pct: '15',
   quote_ttl_min: '10',

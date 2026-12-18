@@ -249,7 +249,7 @@ function bindNav() {
     showScreen(id);
     if (id === 'screen-history') loadHistory();
     if (id === 'screen-profile') {
-      fillProfile(); loadFavorites(); loadSupport(); loadCoupons();
+      fillProfile(); loadFavorites(); loadSupport(); loadCoupons(); loadReferral();
       renderNotificationStatus($('#notif-status'));
     }
   });
@@ -1705,6 +1705,7 @@ function bindCoupons() {
     await withLoading(f.querySelector('button'), async () => {
       const r = await api('/api/coupons', { method: 'POST', body: { code } });
       f.code.value = '';
+      if (r.referral) { toast(r.message, 'ok'); S.coupon = undefined; loadCoupons(); return; }
       S.coupon = r.coupon;
       toast(`Cupom ${r.coupon.code} adicionado: ${r.coupon.label}.`, 'ok');
       loadCoupons();
@@ -1752,8 +1753,9 @@ async function renderQuoteCoupon() {
       e.preventDefault();
       await withLoading(f.querySelector('button[type=submit]'), async () => {
         const r = await api('/api/coupons', { method: 'POST', body: { code: f.code.value } });
-        S.coupon = r.coupon;
         m.close();
+        if (r.referral) { toast(r.message, 'ok'); S.coupon = undefined; renderQuoteCoupon(); return; }
+        S.coupon = r.coupon;
         toast(`Cupom ${r.coupon.code} aplicado: ${r.coupon.label}.`, 'ok');
         renderQuoteCoupon();
       }).catch(() => { });
@@ -1779,4 +1781,33 @@ function applyCouponToCards() {
       : (S.coupon.min_price_cents ? `Vale para corridas a partir de ${fmt.money(S.coupon.min_price_cents)}.` : '');
   }
   updateRequestButton();
+}
+
+
+/* ================= indique um amigo ================= */
+async function loadReferral() {
+  const card = $('#referral-card');
+  if (!card) return;
+  try {
+    const d = await api('/api/referral');
+    if (!d.enabled || !d.code) { card.hidden = true; return; }
+    card.hidden = false;
+    $('#referral-code').textContent = d.code;
+    $('#referral-how').innerHTML = `Mande seu código para um amigo. Ele digita em <b>Perfil → Cupons</b>`
+      + (d.friend_cents ? ` e ganha <b>${fmt.money(d.friend_cents)}</b> na primeira corrida` : '')
+      + `. Quando ele fizer a primeira corrida, <b>você ganha uma corrida grátis até ${fmt.money(d.reward_cents)}</b>. 🎁`;
+    const msg = `Bora de VAIRO! 🏍️ Baixe o app ${location.origin} e use meu código *${d.code}* em Perfil → Cupons`
+      + (d.friend_cents ? ` para ganhar ${fmt.money(d.friend_cents)} de desconto na primeira corrida.` : '.');
+    $('#referral-share').href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    $('#referral-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(msg); toast('Mensagem copiada. É só colar para o seu amigo!', 'ok'); }
+      catch { toast(d.code, 'ok'); }
+    };
+    const ST = { pendente: '⏳ esperando a 1ª corrida', premiada: '🎁 você ganhou a corrida grátis', cancelada: '✕ cancelada' };
+    $('#referral-list').innerHTML = d.friends.length
+      ? `<div class="muted small mb">Amigos que usaram seu código:</div>` + d.friends.map(f => `
+        <div class="list-item"><span>👤</span><div class="li-main"><div class="li-title">${escapeHtml(f.name || 'Amigo')}</div>
+          <div class="li-sub">${ST[f.status] || f.status}</div></div></div>`).join('')
+      : '<p class="muted small">Nenhum amigo usou seu código ainda.</p>';
+  } catch { card.hidden = true; }
 }

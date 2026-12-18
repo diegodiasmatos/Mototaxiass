@@ -185,6 +185,21 @@
       <div id="coupon-list" class="mt"></div>
       <p class="muted small mt">O cupom é aplicado na hora de confirmar a corrida.</p>
     </div>
+    <div class="card" id="referral-card" hidden>
+      <h3>🤝 Indique um amigo</h3>
+      <p class="muted small" id="referral-how"></p>
+      <div class="ref-code mt" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:150px;border:2px dashed var(--accent);border-radius:14px;padding:10px 14px;text-align:center">
+          <div class="muted small">Seu código</div>
+          <div id="referral-code" style="font-size:1.6rem;font-weight:900;letter-spacing:2px"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <a class="btn btn-primary btn-sm" id="referral-share" target="_blank" rel="noopener" style="width:auto">📲 Enviar no WhatsApp</a>
+          <button class="btn btn-outline btn-sm" type="button" id="referral-copy" style="width:auto">Copiar</button>
+        </div>
+      </div>
+      <div id="referral-list" class="mt"></div>
+    </div>
     <div class="card">
       <h3>⭐ Endereços favoritos</h3>
       <div id="fav-list"></div>

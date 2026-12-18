@@ -2136,6 +2136,7 @@ async function secCoupons() {
         a diferença vira crédito no saldo dele.</p>
       <button class="btn btn-primary mt" type="button" id="cp-new">+ Novo cupom</button>
     </div>
+    <div class="card" id="ref-admin"><div class="spinner"></div></div>
     <div class="card">
       <h3>Cupons</h3>
       ${coupons.length ? coupons.map(c => `
@@ -2159,6 +2160,7 @@ async function secCoupons() {
     </div>`;
 
   $('#cp-new').onclick = () => couponForm(null);
+  referralAdmin().catch(e => { const b = $('#ref-admin'); if (b) b.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; });
   $$('[data-cp-edit]').forEach(b => b.onclick = () => couponForm(coupons.find(c => c.id === b.dataset.cpEdit)));
   $$('[data-cp-toggle]').forEach(b => b.onclick = () => withLoading(b, async () => {
     await api(`/api/admin/coupons/${b.dataset.cpToggle}/active`, { method: 'POST', body: { active: b.dataset.on === '1' } });
@@ -2276,4 +2278,68 @@ function couponForm(c) {
       secCoupons();
     }, { okMsg: c ? 'Cupom salvo.' : 'Cupom criado.' }).catch(() => { });
   };
+}
+
+
+/** Indique um amigo (dentro de 🎟️ Cupons). */
+async function referralAdmin() {
+  const d = await api('/api/admin/referrals');
+  const box = $('#ref-admin');
+  if (!box) return;
+  const st = d.settings;
+  const reais = c => (c / 100).toFixed(2).replace('.', ',');
+  const ST = { pendente: ['yellow', 'Esperando 1ª corrida'], premiada: ['green', 'Premiada'], cancelada: ['gray', 'Cancelada'] };
+  box.innerHTML = `
+    <h3>🤝 Indique um amigo ${st.referral_enabled === '0' ? '<span class="pill gray">pausado</span>' : '<span class="pill green">ativo</span>'}</h3>
+    <p class="muted small">Cada cliente tem um código pessoal (Perfil → Indique um amigo). O amigo digita o código em Perfil → Cupons:
+      fica registrado quem indicou quem. Quando o amigo <b>conclui a primeira corrida</b>, quem indicou ganha um cupom de
+      <b>corrida grátis até R$ ${reais(st.referral_reward_cents)}</b>. Só vale para conta nova (sem corrida), não aceita o próprio
+      código nem o mesmo telefone, e cada pessoa só pode ser indicada uma vez.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0">
+      <div><b>${d.totals.pendente}</b><div class="muted small">esperando 1ª corrida</div></div>
+      <div><b>${d.totals.premiada}</b><div class="muted small">premiadas</div></div>
+      <div><b>${d.totals.cancelada}</b><div class="muted small">canceladas</div></div>
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <div class="field" style="flex:1;min-width:140px"><label>Prêmio de quem indica (corrida grátis até R$)</label>
+        <input class="input" id="ref-reward" inputmode="decimal" value="${reais(st.referral_reward_cents)}"></div>
+      <div class="field" style="flex:1;min-width:140px"><label>Desconto do amigo na 1ª corrida (R$, 0 = nenhum)</label>
+        <input class="input" id="ref-friend" inputmode="decimal" value="${reais(st.referral_friend_cents)}"></div>
+      <div class="field" style="flex:1;min-width:140px"><label>Prêmios por pessoa por mês</label>
+        <input class="input" id="ref-max" type="number" min="0" value="${st.referral_max_month}"></div>
+    </div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" type="button" id="ref-save" style="width:auto">Salvar</button>
+      <button class="btn btn-outline btn-sm" type="button" id="ref-toggle" style="width:auto">${st.referral_enabled === '0' ? 'Ativar programa' : 'Pausar programa'}</button>
+    </div>
+    <h4 class="mt">Indicações (a prova de quem indicou quem)</h4>
+    ${d.referrals.length ? `<table class="tbl"><thead><tr><th>Quando</th><th>Quem indicou</th><th>Amigo</th><th>Situação</th><th>Prêmio</th><th></th></tr></thead><tbody>
+      ${d.referrals.map(r => `<tr>
+        <td data-l="Quando" class="small">${fmt.dt(r.created_at)}</td>
+        <td data-l="Quem indicou" class="small">${escapeHtml(r.referrer_name || '')}<br><span class="muted">${escapeHtml(r.referrer_phone || '')} · ${escapeHtml(r.code)}</span></td>
+        <td data-l="Amigo" class="small">${escapeHtml(r.friend_name || '')}<br><span class="muted">${escapeHtml(r.friend_phone || '')} · conta de ${fmt.dt(r.friend_created_at)}</span></td>
+        <td data-l="Situação"><span class="pill ${ST[r.status][0]}">${ST[r.status][1]}</span>${r.cancel_reason ? `<div class="muted small">${escapeHtml(r.cancel_reason)}</div>` : ''}</td>
+        <td data-l="Prêmio" class="small">${r.reward_code ? `${escapeHtml(r.reward_code)}${r.reward_used ? ' · usado' : ''}<br><span class="muted">1ª corrida do amigo: ${escapeHtml((r.reward_ride_id || '').slice(-6))}</span>` : '—'}</td>
+        <td>${r.status !== 'cancelada' ? `<button class="btn btn-outline btn-sm" data-ref-cancel="${r.id}">Cancelar</button>` : ''}</td>
+      </tr>`).join('')}</tbody></table>` : '<p class="muted small">Ninguém usou um código de indicação ainda.</p>'}`;
+  const cents = v => Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100);
+  $('#ref-save').onclick = () => withLoading($('#ref-save'), async () => {
+    await api('/api/admin/referrals/settings', { method: 'PUT', body: {
+      referral_reward_cents: cents($('#ref-reward').value), referral_friend_cents: cents($('#ref-friend').value),
+      referral_max_month: Number($('#ref-max').value),
+    } });
+    referralAdmin();
+  }, { okMsg: 'Salvo.' }).catch(() => { });
+  $('#ref-toggle').onclick = () => withLoading($('#ref-toggle'), async () => {
+    await api('/api/admin/referrals/settings', { method: 'PUT', body: { referral_enabled: st.referral_enabled === '0' } });
+    referralAdmin();
+  }).catch(() => { });
+  $$('[data-ref-cancel]').forEach(b => b.onclick = async () => {
+    const reason = await askText('Cancelar indicação', 'Motivo (ex.: mesma pessoa, fraude)');
+    if (reason === null || reason === undefined) return;
+    await withLoading(b, async () => {
+      await api(`/api/admin/referrals/${b.dataset.refCancel}/cancel`, { method: 'POST', body: { reason } });
+      referralAdmin();
+    }, { okMsg: 'Indicação cancelada (cupons dela desativados).' }).catch(() => { });
+  });
 }

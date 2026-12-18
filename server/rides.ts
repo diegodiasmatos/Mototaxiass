@@ -393,6 +393,9 @@ export async function finalizeRide(rideId: string, by: string): Promise<void> {
   // Digital só entra com o pagamento confirmado pelo provedor; se a captura
   // falhou, entra quando o provedor confirmar (sem crédito sem dinheiro).
   const posted = postRideFinancials(rideId);
+  // Indique um amigo: 1ª corrida concluída do amigo premia quem indicou
+  const { onRideCompletedReferral } = await import('./referrals.ts');
+  onRideCompletedReferral(rideId);
   const paidNow = r.payment_method === 'dinheiro' || posted
     || !!db.prepare(`SELECT 1 FROM financial_transactions WHERE ride_id = ? AND kind IN ('repasse_devido','repasse_automatico')`).get(rideId);
 
@@ -405,7 +408,9 @@ export async function finalizeRide(rideId: string, by: string): Promise<void> {
         : payment?.seller_driver_id
           ? `R$ ${(split.driver_cents / 100).toFixed(2)} caíram direto na sua conta Mercado Pago.`
           : r.payment_method === 'dinheiro'
-            ? `Receba R$ ${(r.price_cents / 100).toFixed(2)} em dinheiro. A comissão de R$ ${(split.commission_cents / 100).toFixed(2)} será descontada do seu próximo saque.`
+            ? (r.discount_cents
+              ? `Receba R$ ${(chargeOf(r) / 100).toFixed(2)} em dinheiro (cliente com cupom). Você recebe igual: a VAIRO cobre o desconto.`
+              : `Receba R$ ${(r.price_cents / 100).toFixed(2)} em dinheiro. A comissão de R$ ${(split.commission_cents / 100).toFixed(2)} será descontada do seu próximo saque.`)
             : `R$ ${(split.driver_cents / 100).toFixed(2)} entraram na sua carteira.`,
       rideId,
     });
