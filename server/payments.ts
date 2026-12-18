@@ -331,6 +331,25 @@ export function getPaymentByRide(rideId: string): PaymentRow | null {
  * Cria a cobrança da corrida. Dinheiro não gera cobrança no provedor:
  * registra a dívida de comissão do mototaxista no livro-caixa ao concluir.
  */
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
+const realEmail = (e: unknown) => typeof e === 'string' && EMAIL_RE.test(e.trim()) && !/\.invalid$/i.test(e.trim());
+
+/**
+ * E-mail do pagador para o Mercado Pago (obrigatório no Pix). Quem pede pelo
+ * WhatsApp não tem e-mail (a conta guarda um endereço interno ".invalid",
+ * que o provedor recusa): usa o contato da empresa (Configurações → dados da
+ * empresa) ou o e-mail da central. O comprovante do provedor vai para ele.
+ */
+export function payerEmailFor(email: unknown): string {
+  if (realEmail(email)) return String(email).trim();
+  const contact = getSetting('company_contact');
+  const fromContact = String(contact || '').match(/[^@\s<>"',;]+@[^@\s<>"',;]+\.[a-z]{2,}/i)?.[0];
+  if (realEmail(fromContact)) return fromContact!;
+  const admin = db.prepare(`SELECT email FROM users WHERE role = 'admin' AND blocked = 0 ORDER BY created_at LIMIT 1`).get() as any;
+  if (realEmail(admin?.email)) return admin.email;
+  throw new ApiError(500, 'Configure um e-mail de contato da empresa (Configurações) para receber Pix de quem pede pelo WhatsApp.');
+}
+
 export async function createCharge(input: ChargeInput): Promise<PaymentRow> {
   const existing = getPaymentByRide(input.rideId);
   if (existing) return existing;              // idempotente por corrida
@@ -364,7 +383,7 @@ export async function createCharge(input: ChargeInput): Promise<PaymentRow> {
       description: input.description,
       external_reference: input.rideId,
       notification_url: input.notificationUrl,
-      payer: { email: input.payerEmail, first_name: input.payerName.split(' ')[0] },
+      payer: { email: payerEmailFor(input.payerEmail), first_name: input.payerName.split(' ')[0] },
     };
     if (input.method === 'pix') {
       body.payment_method_id = 'pix';
