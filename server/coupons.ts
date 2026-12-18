@@ -25,6 +25,8 @@ export interface Coupon {
   min_price_cents: number | null; starts_at: number | null; ends_at: number | null;
   max_uses: number | null; max_per_user: number; first_ride_only: number; active: number;
   created_at: number; updated_at: number;
+  /** cupom pessoal (Indique um amigo): só o dono usa */
+  owner_user_id?: string | null; origin?: string;
 }
 
 export const normCode = (c: unknown) => String(c ?? '').trim().toUpperCase().replace(/\s+/g, '');
@@ -61,6 +63,7 @@ function usesBy(couponId: string, userId: string): number {
  */
 export function couponProblem(c: Coupon | null, userId: string, priceCents?: number, exceptRideId?: string): string | null {
   if (!c) return 'Cupom não encontrado. Confira o código.';
+  if (c.owner_user_id && c.owner_user_id !== userId) return 'Cupom não encontrado. Confira o código.';
   const t = now();
   if (!c.active) return 'Este cupom não está ativo.';
   if (c.starts_at && t < c.starts_at) return `Este cupom vale a partir de ${new Date(c.starts_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`;
@@ -198,9 +201,14 @@ export const couponRoutes: Route[] = [
     if (!code) throw new ApiError(400, 'Digite o código do cupom.');
     const { rateLimit } = await import('./util.ts');
     if (!rateLimit(`cupom:${user!.id}`, 15, 10 * 60_000)) throw new ApiError(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    // código de indicação de um amigo (Indique um amigo)?
+    const { linkReferral } = await import('./referrals.ts');
+    const ref = linkReferral(user!.id, code);
+    if (ref) { json(res, 201, { referral: true, message: ref.message }); return; }
     const c = couponByCode(code);
     const problem = couponProblem(c, user!.id);
-    if (problem) throw new ApiError(c ? 409 : 404, problem);
+    // cupom pessoal de outra pessoa responde igual a código inexistente
+    if (problem) throw new ApiError(!c || (c.owner_user_id && c.owner_user_id !== user!.id) ? 404 : 409, problem);
     db.prepare(`INSERT INTO passenger_coupons (user_id, coupon_id, added_at) VALUES (?,?,?)
       ON CONFLICT(user_id, coupon_id) DO UPDATE SET added_at = excluded.added_at`).run(user!.id, c!.id, now());
     json(res, 201, { coupon: publicView(c!, user!.id) });
@@ -214,15 +222,18 @@ export const couponRoutes: Route[] = [
   // ---------- central ----------
 
   route('GET /api/admin/coupons', 'admin', ({ res }) => {
-    const rows = db.prepare('SELECT * FROM coupons ORDER BY created_at DESC').all() as any[];
+    // os cupons pessoais do Indique um amigo aparecem na parte de indicações
+    const rows = db.prepare(`SELECT * FROM coupons WHERE COALESCE(origin,'central') = 'central' ORDER BY created_at DESC`).all() as any[];
     const views = rows.map(adminView);
+    const all = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(cr.discount_cents),0) total FROM coupon_redemptions cr
+      JOIN rides r ON r.id = cr.ride_id WHERE r.status = 'completed'`).get() as any;
     json(res, 200, {
       commission_pct: getSettingNum('commission_pct'),
       coupons: views,
       totals: {
         active: views.filter(v => v.state === 'ativo').length,
-        uses_completed: views.reduce((s, v) => s + v.uses_completed, 0),
-        discount_completed_cents: views.reduce((s, v) => s + v.discount_completed_cents, 0),
+        uses_completed: all.n,
+        discount_completed_cents: all.total,
       },
     });
   }),

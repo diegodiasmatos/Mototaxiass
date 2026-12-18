@@ -71,6 +71,7 @@ export const KINDS: Record<string, KindInfo> = {
   security: K('conta', 'alta', { bodySafe: true }),
   new_login: K('conta', 'alta', { push: { title: '🔐 Novo acesso à sua conta', body: 'Se não foi você, troque a senha agora.' } }),
   welcome: K('conta', 'baixa', { bodySafe: true }),
+  referral_reward: K('conta', 'normal', { bodySafe: true }),
   profile_updated: K('conta', 'baixa', { bodySafe: true }),
   account_reactivated: K('conta', 'alta', { bodySafe: true }),
 
