@@ -59,7 +59,7 @@ function usesBy(couponId: string, userId: string): number {
  * O passageiro pode usar o cupom agora? Devolve o motivo quando não pode.
  * `priceCents` opcional: confere o preço mínimo.
  */
-export function couponProblem(c: Coupon | null, userId: string, priceCents?: number): string | null {
+export function couponProblem(c: Coupon | null, userId: string, priceCents?: number, exceptRideId?: string): string | null {
   if (!c) return 'Cupom não encontrado. Confira o código.';
   const t = now();
   if (!c.active) return 'Este cupom não está ativo.';
@@ -68,7 +68,9 @@ export function couponProblem(c: Coupon | null, userId: string, priceCents?: num
   if (c.max_uses && usesTotal(c.id) >= c.max_uses) return 'Este cupom esgotou.';
   if (usesBy(c.id, userId) >= (c.max_per_user || 1)) return 'Você já usou este cupom.';
   if (c.first_ride_only) {
-    const done = db.prepare(`SELECT 1 FROM rides WHERE passenger_id = ? AND status <> 'cancelled' LIMIT 1`).get(userId);
+    // a corrida que está sendo criada agora não conta como "anterior"
+    const done = db.prepare(`SELECT 1 FROM rides WHERE passenger_id = ? AND status <> 'cancelled' AND id <> ? LIMIT 1`)
+      .get(userId, exceptRideId ?? '');
     if (done) return 'Este cupom é só para a primeira corrida.';
   }
   if (priceCents != null && c.min_price_cents && priceCents < c.min_price_cents) {
@@ -101,7 +103,7 @@ function publicView(c: Coupon, userId: string) {
  */
 export function applyCouponToRide(code: string, userId: string, rideId: string, priceCents: number): { couponId: string; discount: number } {
   const c = couponByCode(code);
-  const problem = couponProblem(c, userId, priceCents);
+  const problem = couponProblem(c, userId, priceCents, rideId);
   if (problem) throw Object.assign(new ApiError(409, problem), { code: 'cupom_invalido' });
   const discount = discountFor(c!, priceCents);
   if (discount <= 0) throw Object.assign(new ApiError(409, 'Este cupom não dá desconto nesta corrida.'), { code: 'cupom_invalido' });

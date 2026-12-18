@@ -2253,7 +2253,8 @@ function couponForm(c) {
     d = Math.max(0, Math.min(d, ex));
     const comm = Math.round(ex * (window.__commissionPct || 15) / 100);
     $('[data-cp-preview]', m).innerHTML = `Exemplo numa corrida de ${fmt.money(ex)}: o cliente paga <b>${fmt.money(ex - d)}</b>,
-      o mototaxista recebe <b>${fmt.money(ex - comm)}</b> (igual sem cupom) e a VAIRO fica com ${fmt.money(comm - d)}.`;
+      o mototaxista recebe <b>${fmt.money(ex - comm)}</b> (igual sem cupom) e ${comm - d >= 0
+        ? `a VAIRO fica com ${fmt.money(comm - d)}` : `<b>a VAIRO paga ${fmt.money(d - comm)}</b> (o cupom é maior que a comissão)`}.`;
   };
   f.oninput = sync; f.onchange = sync; sync();
   $('[data-no]', m).onclick = () => m.close();
