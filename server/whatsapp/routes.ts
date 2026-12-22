@@ -140,6 +140,7 @@ export const whatsappRoutes: Route[] = [
       wa_driver_mode: v => DRIVER_MODES.includes(v),
       wa_driver_fallback_s: v => /^\d{1,3}$/.test(v) && Number(v) <= 600,
       wa_driver_max: v => /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 50,
+      wa_driver_radius_km: v => /^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 300,
       wa_driver_template: v => /^[a-z0-9_]{0,512}$/.test(v),
       wa_template_lang: v => /^[a-z]{2}(_[A-Z]{2})?$/.test(v),
       wa_support_phone: v => v === '' || /^\d{10,13}$/.test(v),
@@ -186,6 +187,35 @@ export const whatsappRoutes: Route[] = [
     const changed = keys.filter(k => before[k] !== waTextOverride(k));
     if (changed.length) audit(user!.id, 'whatsapp_textos', 'settings', undefined, changed.join(', '));
     json(res, 200, { ok: true, changed });
+  }),
+
+  /** Diagnóstico: cada mototaxista recebe ou não a chamada pelo WhatsApp, e por quê. */
+  route('GET /api/admin/whatsapp/driver-diagnostics', 'admin', async ({ res }) => {
+    const { driverDiagnostics } = await import('./bot.ts');
+    json(res, 200, { drivers: driverDiagnostics(), template: waSetting('wa_driver_template'), radius_km: waSetting('wa_driver_radius_km') });
+  }),
+
+  /** Manda uma chamada de teste para um mototaxista e devolve a resposta da Meta. */
+  route('POST /api/admin/whatsapp/test-driver-call/:id', 'admin', async ({ res, user, params }) => {
+    if (!waEnabled()) throw new ApiError(409, 'Ligue o atendimento do WhatsApp antes de testar.');
+    const { testDriverCall } = await import('./bot.ts');
+    const r = await testDriverCall(params.id);
+    audit(user!.id, 'whatsapp_teste_chamada', 'driver', params.id, r.ok ? `ok (${r.via})` : `falhou: ${r.error}`);
+    json(res, 200, r);
+  }),
+
+  /** Últimas chamadas aos mototaxistas pelo WhatsApp (e por que não chegaram). */
+  route('GET /api/admin/whatsapp/driver-calls', 'admin', ({ res }) => {
+    const calls = db.prepare(`SELECT o.ride_id, o.sent_at, o.status, o.via, o.dist_m, o.error, o.phone, u.name driver_name,
+        r.origin_text, r.status ride_status
+      FROM wa_driver_offers o LEFT JOIN users u ON u.id = o.driver_id LEFT JOIN rides r ON r.id = o.ride_id
+      WHERE o.phone NOT LIKE 'sim%' ORDER BY o.sent_at DESC LIMIT 80`).all();
+    const day = now() - 24 * 3600_000;
+    const failed = db.prepare(`SELECT error, COUNT(*) n FROM wa_driver_offers WHERE status = 'falhou' AND sent_at > ? AND phone NOT LIKE 'sim%'
+      GROUP BY error ORDER BY n DESC LIMIT 3`).all(day);
+    const stats = db.prepare(`SELECT COUNT(*) total, SUM(CASE WHEN status = 'falhou' THEN 1 ELSE 0 END) falhas,
+        SUM(CASE WHEN via = 'modelo' THEN 1 ELSE 0 END) por_modelo FROM wa_driver_offers WHERE sent_at > ? AND phone NOT LIKE 'sim%'`).get(day);
+    json(res, 200, { calls, failed, stats });
   }),
 
   route('POST /api/admin/whatsapp/check', 'admin', async ({ res }) => {

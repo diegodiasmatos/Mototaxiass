@@ -12,7 +12,7 @@
  * Meta, a mensagem só fica registrada (e não gera custo).
  */
 import crypto from 'node:crypto';
-import { db, getCredential, getSetting } from '../db.ts';
+import { db, getCredential, getSetting, setSetting } from '../db.ts';
 import { id, now } from '../util.ts';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -24,6 +24,7 @@ export const WA_DEFAULTS: Record<string, string> = {
   wa_driver_mode: 'whatsapp',         // chamar mototaxista pelo WhatsApp: whatsapp (só corridas do WhatsApp), todas, desligado
   wa_driver_fallback_s: '45',         // sem aceite no app depois disso, chama pelo WhatsApp (sem ninguém online: na hora)
   wa_driver_max: '10',                // quantos mototaxistas chamar por corrida
+  wa_driver_radius_km: '30',          // só chama quem está (última posição) até esta distância do embarque
   wa_driver_template: 'nova_corrida_vairo', // modelo aprovado na Meta (para quem não falou com a VAIRO nas últimas 24 h)
   wa_template_lang: 'pt_BR',
   wa_support_phone: '4488285423',     // atendimento humano: o robô passa este número quando o cliente não consegue pedir
@@ -124,16 +125,21 @@ async function uploadPng(base64: string): Promise<string> {
  * com o motivo, para a central ver. Devolve true se saiu.
  */
 export async function waSend(phone: string, m: OutMsg, byUser?: string): Promise<boolean> {
+  return (await waSendResult(phone, m, byUser)).ok;
+}
+
+/** Como waSend, mas devolve também o motivo quando a Meta recusa. */
+export async function waSendResult(phone: string, m: OutMsg, byUser?: string): Promise<{ ok: boolean; error?: string }> {
   const mid = id('wam');
   const s = summary(m);
   db.prepare(`INSERT INTO wa_messages (id, phone, direction, type, body, payload, status, by_user, at)
     VALUES (?,?,?,?,?,?,?,?,?)`).run(mid, phone, 'out', s.type, s.body, JSON.stringify(m).slice(0, 20000),
     isSim(phone) ? 'simulado' : 'enviando', byUser ?? null, now());
-  if (isSim(phone)) return true;
+  if (isSim(phone)) return { ok: true };
   const fail = (why: string) => {
     db.prepare(`UPDATE wa_messages SET status = 'falhou', error = ? WHERE id = ?`).run(why.slice(0, 300), mid);
     console.error(`[whatsapp] envio para …${phone.slice(-4)} falhou: ${why}`);
-    return false;
+    return { ok: false, error: why.slice(0, 300) };
   };
   const phoneId = getCredential('WA_PHONE_NUMBER_ID'), token = getCredential('WA_ACCESS_TOKEN');
   if (!phoneId || !token) return fail('WhatsApp não configurado (número e token).');
@@ -148,7 +154,7 @@ export async function waSend(phone: string, m: OutMsg, byUser?: string): Promise
     const d: any = await r.json().catch(() => ({}));
     if (!r.ok) return fail(d?.error?.message || `HTTP ${r.status}`);
     db.prepare(`UPDATE wa_messages SET status = 'enviado', wa_id = ? WHERE id = ?`).run(d?.messages?.[0]?.id ?? null, mid);
-    return true;
+    return { ok: true };
   } catch (e: any) {
     return fail(e?.message || String(e));
   }
@@ -164,6 +170,9 @@ export async function waCheck(): Promise<{ ok: boolean; detail: string }> {
     });
     const d: any = await r.json().catch(() => ({}));
     if (!r.ok) return { ok: false, detail: d?.error?.message || `HTTP ${r.status}` };
+    // número da VAIRO (o app do mototaxista usa para "Receber corridas no WhatsApp")
+    const digits = String(d.display_phone_number || '').replace(/\D/g, '');
+    if (digits.length >= 10) setSetting('wa_display_phone', digits);
     return { ok: true, detail: `${d.verified_name || 'Número'} · ${d.display_phone_number || phoneId} · qualidade ${d.quality_rating || '—'}` };
   } catch (e: any) {
     return { ok: false, detail: `Sem resposta da Meta: ${e?.message || e}` };

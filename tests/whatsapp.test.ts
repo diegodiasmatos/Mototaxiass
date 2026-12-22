@@ -495,3 +495,142 @@ test('atendimento humano: número passado no erro, ao pedir atendente e quando o
   assert.equal(bot.supportContact(), null);
   await adm.req('PUT', '/api/admin/whatsapp', { settings: { wa_support_phone: '4488285423' } });
 });
+
+test('busca do robô: entende "quero ir para a cidade de Tupanci" e sugere a cidade certa', async () => {
+  const { cleanQuery, matchCities } = await import('../server/whatsapp/smart-search.ts');
+  assert.equal(cleanQuery('quero ir para a cidade de Tupanci'), 'Tupanci');
+  assert.equal(matchCities('tupanci')[0].name, 'Tupãssi');
+  assert.equal(matchCities('me leva pra cascavél por favor')[0].name, 'Cascavel');
+  assert.equal(matchCities('assis chatobriand')[0].name, 'Assis Chateaubriand');
+  const ruaEm = matchCities('rua das flores 120 tupãssi')[0];
+  assert.equal(ruaEm.name, 'Tupãssi');
+  assert.match(ruaEm.rest, /^rua das flores/);
+  assert.equal(matchCities('quero ir no hospital').length, 0, 'palavra comum não vira cidade');
+
+  const phone = '44911110020';
+  await sim(phone, { text: 'oi', name: 'Lucia Teste' });
+  await sim(phone, { text: 'Lucia' });
+  await sim(phone, { ...ORIG, address: 'Praça Central' });
+  let out = await sim(phone, { text: 'quero ir para a cidade de Tupanci' });
+  const list = out.at(-1);
+  assert.equal(list.type, 'list');
+  assert.match(list.body, /Tupãssi/);
+  const rows = list.payload.list.rows;
+  assert.match(rows[0].title, /Tupãssi/);
+  out = await sim(phone, { button_id: rows[0].id, button_title: rows[0].title });
+  assert.match(bodies(out), /Destino: \*?Tupãssi - PR \(centro\)/);
+  assert.ok(out.some((m: any) => m.payload.buttons?.buttons?.some((b: any) => b.id.startsWith('cat:'))), 'mostra o preço');
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('chamada pelo WhatsApp: só mototaxistas perto do embarque (quem está a 800 km não recebe)', async () => {
+  // A em São Paulo, B em Assis
+  db.prepare('UPDATE drivers SET online = 0, last_lat = -23.55, last_lng = -46.63 WHERE user_id = ?').run(drvAId);
+  db.prepare('UPDATE drivers SET online = 0, last_lat = -24.4160, last_lng = -53.5220 WHERE user_id = ?').run(drvBId);
+  const phone = '44911110021';
+  await orderUntilPayment(phone);
+  await sim(phone, { button_id: 'pay:dinheiro', button_title: 'Dinheiro' });
+  const ride = db.prepare('SELECT * FROM rides WHERE passenger_id = ? ORDER BY requested_at DESC').get(contactUser(phone)) as any;
+  bot.runDriverFallback();
+  const offers = db.prepare('SELECT * FROM wa_driver_offers WHERE ride_id = ?').all(ride.id) as any[];
+  assert.ok(offers.some(o => o.driver_id === drvBId), 'quem está perto é chamado');
+  assert.ok(!offers.some(o => o.driver_id === drvAId), 'quem está em São Paulo não é chamado');
+  const b = offers.find(o => o.driver_id === drvBId);
+  assert.ok(b.dist_m < 2000);
+  assert.equal(b.via, 'botao');
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('chamada recusada pela Meta fica registrada com o motivo (e a central vê)', async () => {
+  const realFetch = globalThis.fetch;
+  dbMod.setCredential('WA_PHONE_NUMBER_ID', '1234567890', uid('dono-wa@teste.com'));
+  dbMod.setCredential('WA_ACCESS_TOKEN', 'token-falso', uid('dono-wa@teste.com'));
+  dbMod.setSetting('wa_enabled', '1');
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input?.url ?? input);
+    if (url.includes('graph.facebook.com')) {
+      return new Response(JSON.stringify({ error: { message: '(#132001) Template name does not exist in the translation' } }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    // corrida "de verdade" (passageiro do app), mototaxista B perto e sem janela de 24 h: vai por modelo
+    dbMod.setSetting('wa_driver_mode', 'todas');
+    dbMod.setSetting('wa_driver_fallback_s', '0');
+    const q = await pax.req('POST', '/api/quotes', { origin: { ...ORIG, text: 'Praça' }, dest: { ...DEST, text: 'Rodoviária' } });
+    const r = await pax.req('POST', '/api/rides', { quote_id: q.data.quotes[0].id, payment_method: 'dinheiro' });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    bot.runDriverFallback();
+    await new Promise(res => setTimeout(res, 100));
+    const o = db.prepare('SELECT * FROM wa_driver_offers WHERE ride_id = ? AND driver_id = ?').get(r.data.ride.id, drvBId) as any;
+    assert.equal(o.via, 'modelo');
+    assert.equal(o.status, 'falhou');
+    assert.match(o.error, /Template name does not exist/);
+    const calls = await adm.req('GET', '/api/admin/whatsapp/driver-calls');
+    assert.equal(calls.status, 200);
+    assert.ok(calls.data.calls.some((c: any) => c.status === 'falhou' && /Template/.test(c.error)));
+    assert.match(calls.data.failed[0].error, /Template/);
+    await pax.req('POST', `/api/rides/${r.data.ride.id}/cancel`, { reason: 'teste' });
+  } finally {
+    globalThis.fetch = realFetch;
+    dbMod.setSetting('wa_enabled', '0');
+    dbMod.setSetting('wa_driver_mode', 'whatsapp');
+    dbMod.setSetting('wa_driver_fallback_s', '45');
+  }
+});
+
+test('mototaxista manda mensagem para a VAIRO: ativa as chamadas por 24 h; "passageiro" pede corrida', async () => {
+  const phone = '44988880002';                         // telefone do cadastro do mototaxista B
+  let out = await sim(phone, { text: 'bom dia' });
+  assert.match(bodies(out), /Nas próximas \*24 horas\* as chamadas/);
+  out = await sim(phone, { text: 'passageiro' });
+  assert.ok(!/24 horas/.test(bodies(out)), 'não repete o aviso de mototaxista');
+  out = await sim(phone, { text: 'oi', name: 'Tiao' });
+  assert.ok(out.length > 0, 'segue como passageiro');
+});
+
+test('diagnóstico: número do WhatsApp sem o 9 casa com o cadastro; quem está longe aparece como "não recebe"', async () => {
+  // B (cadastro (44) 98888-0002) falou com a VAIRO por um número sem o 9
+  db.prepare(`INSERT OR REPLACE INTO wa_contacts (phone, name, last_in_at, created_at) VALUES ('554488880002', 'Tiao', ?, ?)`).run(Date.now(), Date.now());
+  db.prepare('UPDATE drivers SET last_lat = -23.55, last_lng = -46.63 WHERE user_id = ?').run(drvAId);   // A em São Paulo
+  db.prepare('UPDATE drivers SET last_lat = -24.4160, last_lng = -53.5220 WHERE user_id = ?').run(drvBId);
+  const d = await adm.req('GET', '/api/admin/whatsapp/driver-diagnostics');
+  assert.equal(d.status, 200);
+  const b = d.data.drivers.find((x: any) => x.driver_id === drvBId);
+  assert.equal(b.window_open, true, 'janela aberta mesmo com o número sem o 9');
+  assert.equal(b.wa_phone, '554488880002');
+  assert.equal(b.status, 'recebe');
+  const a = d.data.drivers.find((x: any) => x.driver_id === drvAId);
+  assert.equal(a.status, 'nao_recebe');
+  assert.ok(a.problems.some((p: string) => /longe/.test(p)));
+  assert.equal((await pax.req('GET', '/api/admin/whatsapp/driver-diagnostics')).status, 403);
+});
+
+test('testar chamada: mostra a resposta da Meta na hora (modelo recusado)', async () => {
+  const realFetch = globalThis.fetch;
+  dbMod.setSetting('wa_enabled', '1');
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input?.url ?? input);
+    if (url.includes('graph.facebook.com')) {
+      return new Response(JSON.stringify({ error: { message: '(#132000) Number of parameters does not match the expected number of params' } }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const r = await adm.req('POST', `/api/admin/whatsapp/test-driver-call/${drvAId}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.ok, false);
+    assert.equal(r.data.via, 'modelo', 'A não falou com a VAIRO: vai por modelo');
+    assert.match(r.data.error, /Number of parameters/);
+    // B falou com a VAIRO (número sem o 9): o teste vai com botão para esse número
+    const rb = await adm.req('POST', `/api/admin/whatsapp/test-driver-call/${drvBId}`);
+    assert.equal(rb.data.via, 'botao');
+    assert.equal(rb.data.phone, '554488880002');
+  } finally {
+    globalThis.fetch = realFetch;
+    dbMod.setSetting('wa_enabled', '0');
+  }
+  // o mototaxista toca no botão do teste
+  const out = await sim('4488880002', { button_id: 'ACEITAR:TESTE', button_title: 'Aceitar corrida' });
+  assert.match(bodies(out), /Teste recebido/);
+});
