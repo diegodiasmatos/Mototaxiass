@@ -189,6 +189,21 @@ export const whatsappRoutes: Route[] = [
     json(res, 200, { ok: true, changed });
   }),
 
+  /** Diagnóstico: cada mototaxista recebe ou não a chamada pelo WhatsApp, e por quê. */
+  route('GET /api/admin/whatsapp/driver-diagnostics', 'admin', async ({ res }) => {
+    const { driverDiagnostics } = await import('./bot.ts');
+    json(res, 200, { drivers: driverDiagnostics(), template: waSetting('wa_driver_template'), radius_km: waSetting('wa_driver_radius_km') });
+  }),
+
+  /** Manda uma chamada de teste para um mototaxista e devolve a resposta da Meta. */
+  route('POST /api/admin/whatsapp/test-driver-call/:id', 'admin', async ({ res, user, params }) => {
+    if (!waEnabled()) throw new ApiError(409, 'Ligue o atendimento do WhatsApp antes de testar.');
+    const { testDriverCall } = await import('./bot.ts');
+    const r = await testDriverCall(params.id);
+    audit(user!.id, 'whatsapp_teste_chamada', 'driver', params.id, r.ok ? `ok (${r.via})` : `falhou: ${r.error}`);
+    json(res, 200, r);
+  }),
+
   /** Últimas chamadas aos mototaxistas pelo WhatsApp (e por que não chegaram). */
   route('GET /api/admin/whatsapp/driver-calls', 'admin', ({ res }) => {
     const calls = db.prepare(`SELECT o.ride_id, o.sent_at, o.status, o.via, o.dist_m, o.error, o.phone, u.name driver_name,

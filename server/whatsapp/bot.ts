@@ -226,6 +226,7 @@ export async function handleInbound(m: Inbound): Promise<void> {
   if (m.type === 'other' && SILENT_TYPES.includes(m.raw || '')) return;
 
   // mototaxista respondendo a uma chamada de corrida
+  if (m.buttonId === 'ACEITAR:TESTE') { text(m.phone, '✅ Teste recebido! As chamadas de corrida da VAIRO vão chegar assim, com o botão *Aceitar*.'); return; }
   if (m.buttonId?.startsWith('ACEITAR:')) { await driverAccept(m.phone, m.buttonId.slice(8)); return; }
 
   // mototaxista do cadastro mandando mensagem: abre a janela de 24 h para as chamadas
@@ -659,6 +660,78 @@ function onRideNotice(userId: string, kind: string, title: string, opts: any): v
 // Chamar mototaxistas pelo WhatsApp
 // ---------------------------------------------------------------
 
+/** Conversa do WhatsApp deste telefone do cadastro (com ou sem o 9). */
+export function waContactOf(cadPhone: string): { phone: string; last_in_at: number | null } | null {
+  const key = phoneKey(cadPhone);
+  if (!key) return null;
+  const rows = db.prepare(`SELECT phone, last_in_at FROM wa_contacts WHERE phone NOT LIKE 'sim%' AND phone LIKE ?`)
+    .all('%' + key.slice(-8)) as any[];
+  return rows.filter(c => phoneKey(c.phone) === key).sort((a, b) => (b.last_in_at || 0) - (a.last_in_at || 0))[0] ?? null;
+}
+
+/**
+ * Diagnóstico de cada mototaxista aprovado: recebe ou não a chamada pelo
+ * WhatsApp numa corrida na cidade-sede agora, e por quê.
+ */
+export function driverDiagnostics(t = now()): any[] {
+  const radiusKm = Math.max(1, Number(waSetting('wa_driver_radius_km')) || 30);
+  const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
+  const debtLimit = getSettingNum('driver_debt_limit_cents');
+  const tpl = waSetting('wa_driver_template');
+  const rows = db.prepare(`SELECT d.user_id, u.name, u.phone, u.blocked, d.online, d.last_lat, d.last_lng, d.last_loc_at
+    FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.status = 'approved' ORDER BY u.name`).all() as any[];
+  return rows.map(d => {
+    const problems: string[] = [], notes: string[] = [];
+    const wa = toWaPhone(d.phone || '');
+    if (!wa) problems.push('telefone do cadastro inválido ou vazio');
+    if (d.blocked) problems.push('conta bloqueada');
+    const debt = driverBalance(d.user_id).debt_cents;
+    if (debt > debtLimit) problems.push(`dívida de comissão acima do limite (${brl(debt)})`);
+    if (!driverFree(d.user_id)) notes.push('em corrida agora');
+    const distKm = d.last_lat != null ? haversineM(d.last_lat, d.last_lng, cLat, cLng) / 1000 : null;
+    if (distKm == null) notes.push('nunca ficou online no app (conta como cidade-sede)');
+    else if (distKm > radiusKm) problems.push(`está longe: última posição a ${distKm.toFixed(0)} km da cidade-sede`);
+    const c = wa ? waContactOf(d.phone) : null;
+    const hours = c?.last_in_at ? (t - c.last_in_at) / 3600_000 : null;
+    const windowOpen = hours != null && hours < 24;
+    let via: string;
+    if (windowOpen) via = `mensagem com botão (falou com a VAIRO há ${hours! < 1 ? 'menos de 1 h' : Math.floor(hours!) + ' h'})`;
+    else {
+      via = tpl ? `só pelo modelo "${tpl}" (não falou com a VAIRO nas últimas 24 h)` : 'nenhum (sem modelo e sem conversa nas últimas 24 h)';
+      if (!tpl) problems.push('sem modelo configurado e não falou com a VAIRO nas últimas 24 h');
+    }
+    const lastCall = db.prepare(`SELECT status, error, sent_at, via FROM wa_driver_offers WHERE driver_id = ? AND phone NOT LIKE 'sim%'
+      ORDER BY sent_at DESC LIMIT 1`).get(d.user_id) as any;
+    return {
+      driver_id: d.user_id, name: d.name, phone: d.phone, wa_phone: c?.phone || wa, online: !!d.online,
+      dist_km: distKm != null ? Math.round(distKm * 10) / 10 : null, window_open: windowOpen, via,
+      status: problems.length ? 'nao_recebe' : windowOpen ? 'recebe' : 'so_modelo', problems, notes,
+      last_call: lastCall ?? null,
+    };
+  });
+}
+
+/** Chamada de TESTE para um mototaxista: mostra na hora a resposta da Meta. */
+export async function testDriverCall(driverId: string): Promise<{ ok: boolean; via: string; phone: string; error?: string }> {
+  const d = db.prepare(`SELECT u.name, u.phone FROM users u JOIN drivers dr ON dr.user_id = u.id WHERE u.id = ?`).get(driverId) as any;
+  if (!d) throw new ApiError(404, 'Mototaxista não encontrado.');
+  const wa = toWaPhone(d.phone || '');
+  if (!wa) throw new ApiError(400, 'Telefone do cadastro inválido.');
+  const c = waContactOf(d.phone);
+  const phone = c?.phone || wa;
+  const open = !!(c?.last_in_at && c.last_in_at > now() - 24 * 3600_000);
+  const tpl = waSetting('wa_driver_template');
+  if (!open && !tpl) return { ok: false, via: 'modelo', phone, error: 'Sem modelo configurado e o mototaxista não falou com a VAIRO nas últimas 24 h.' };
+  const msg: OutMsg = open
+    ? { buttons: { body: `🧪 *Teste da VAIRO*\nOlá, ${String(d.name).split(' ')[0]}! É assim que as chamadas de corrida chegam. Toque no botão para confirmar.`,
+      buttons: [{ id: 'ACEITAR:TESTE', title: 'Aceitar corrida' }] } }
+    : { template: { name: tpl, lang: waSetting('wa_template_lang'),
+      params: [String(d.name).split(' ')[0], 'TESTE — Praça da Matriz', 'TESTE — Rodoviária', '🧪 Chamada de teste (não é corrida)', 'R$ 0,00'],
+      buttons: ['ACEITAR:TESTE'] } };
+  const res = await waSendResult(phone, msg);
+  return { ok: res.ok, via: open ? 'botao' : 'modelo', phone, error: res.error };
+}
+
 /** O mototaxista está livre para outra corrida? */
 function driverFree(userId: string): boolean {
   return !db.prepare(`SELECT 1 FROM rides WHERE driver_id = ? AND status IN (${BUSY_STATES.map(() => '?').join(',')}) LIMIT 1`)
@@ -706,10 +779,14 @@ export function runDriverFallback(t = now()): number {
       : `💵 Receber ${brl(chargeOf(r))} em DINHEIRO${r.discount_cents ? ' (cliente com cupom; você recebe igual)' : ''}`;
     const maps = `https://maps.google.com/?q=${r.origin_lat},${r.origin_lng}`;
     for (const d of drivers) {
-      const phone = (simRide ? 'sim' : '') + toWaPhone(d.phone)!;
+      // o número que o WhatsApp usa pode vir sem o 9 (ou com): casa pelo DDD + 8 últimos dígitos
+      const contact = simRide ? null : waContactOf(d.phone);
+      const phone = simRide ? 'sim' + toWaPhone(d.phone)! : (contact?.phone || toWaPhone(d.phone)!);
       // janela de 24 h aberta (o mototaxista mandou mensagem para a VAIRO): mensagem com botão;
       // fechada: só por modelo aprovado na Meta (regra do WhatsApp)
-      const windowOpen = !!db.prepare('SELECT 1 FROM wa_contacts WHERE phone = ? AND last_in_at > ?').get(phone, t - 24 * 3600_000);
+      const windowOpen = simRide
+        ? !!db.prepare('SELECT 1 FROM wa_contacts WHERE phone = ? AND last_in_at > ?').get(phone, t - 24 * 3600_000)
+        : !!(contact && contact.last_in_at > t - 24 * 3600_000);
       const via = windowOpen || isSim(phone) ? 'botao' : 'modelo';
       try {
         db.prepare(`INSERT INTO wa_driver_offers (ride_id, driver_id, phone, sent_at, via, dist_m) VALUES (?,?,?,?,?,?)`)

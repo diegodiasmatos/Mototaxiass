@@ -1896,6 +1896,7 @@ async function secWhatsapp() {
           {{1}} cliente, {{2}} embarque, {{3}} destino, {{4}} pagamento, {{5}} valor do mototaxista; botão de resposta rápida "Aceitar corrida".
           Passo a passo em docs/WHATSAPP.md.</p></div>
       <button class="btn btn-primary" id="wa-save-drv" type="button">Salvar</button>
+      <div id="wa-diag" class="mt"></div>
       <div id="wa-calls" class="mt"></div>
     </div>
 
@@ -1950,6 +1951,7 @@ async function secWhatsapp() {
   }, { okMsg: 'Número salvo.' }).catch(() => { });
 
   waDriverCalls().catch(() => { });
+  waDriverDiag().catch(e => { const b = $('#wa-diag'); if (b) b.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; });
 
   // ---- textos do robô ----
   waTextsEditor().catch(e => { const b = $('#wa-texts-body'); if (b) b.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; });
@@ -2371,4 +2373,35 @@ async function waDriverCalls() {
       <td data-l="Resultado" class="small"><span class="pill ${(ST[c.status] || ['gray'])[0]}">${(ST[c.status] || [0, c.status])[1]}</span>
         ${c.error ? `<div class="muted">${escapeHtml(c.error)}</div>` : ''}</td>
     </tr>`).join('')}</tbody></table>` : '<p class="muted small">Nenhuma chamada pelo WhatsApp ainda.</p>'}`;
+}
+
+
+/** Diagnóstico: cada mototaxista recebe ou não a chamada pelo WhatsApp, e por quê. */
+async function waDriverDiag() {
+  const box = $('#wa-diag');
+  if (!box) return;
+  const { drivers, template, radius_km } = await api('/api/admin/whatsapp/driver-diagnostics');
+  const ST = { recebe: ['green', '✅ recebe'], so_modelo: ['yellow', '⚠️ só se o modelo estiver aprovado'], nao_recebe: ['red', '⛔ não recebe'] };
+  const n = k => drivers.filter(d => d.status === k).length;
+  box.innerHTML = `<h4>🔎 Diagnóstico dos mototaxistas</h4>
+    <p class="muted small">Para uma corrida na cidade-sede agora (raio de ${escapeHtml(String(radius_km))} km, modelo "${escapeHtml(template || '—')}").
+      <b>${n('recebe')}</b> recebem com botão · <b>${n('so_modelo')}</b> dependem do modelo aprovado na Meta · <b>${n('nao_recebe')}</b> não recebem.
+      Use <b>Testar chamada</b> para ver na hora a resposta da Meta.</p>
+    ${drivers.length ? `<table class="tbl"><thead><tr><th>Mototaxista</th><th>Situação</th><th>Como chega</th><th>Última chamada</th><th></th></tr></thead><tbody>
+    ${drivers.map(d => `<tr>
+      <td data-l="Mototaxista" class="small"><b>${escapeHtml(d.name || '')}</b><br><span class="muted">${escapeHtml(d.phone || 'sem telefone')}${d.dist_km != null ? ` · ${d.dist_km} km` : ''}${d.online ? ' · online' : ''}</span></td>
+      <td data-l="Situação" class="small"><span class="pill ${ST[d.status][0]}">${ST[d.status][1]}</span>
+        ${[...d.problems, ...d.notes].map(x => `<div class="muted">• ${escapeHtml(x)}</div>`).join('')}</td>
+      <td data-l="Como chega" class="small">${escapeHtml(d.via)}</td>
+      <td data-l="Última chamada" class="small">${d.last_call ? `${fmt.dt(d.last_call.sent_at)} · ${escapeHtml(d.last_call.status)}${d.last_call.error ? `<div class="muted">${escapeHtml(d.last_call.error)}</div>` : ''}` : '—'}</td>
+      <td><button class="btn btn-outline btn-sm" data-wa-test="${d.driver_id}" ${d.phone ? '' : 'disabled'}>Testar chamada</button></td>
+    </tr>`).join('')}</tbody></table>` : '<p class="muted small">Nenhum mototaxista aprovado.</p>'}`;
+  $$('[data-wa-test]').forEach(b => b.onclick = () => withLoading(b, async () => {
+    const r = await api(`/api/admin/whatsapp/test-driver-call/${b.dataset.waTest}`, { method: 'POST' });
+    const how = r.via === 'botao' ? 'mensagem com botão' : 'modelo';
+    await confirmModal(r.ok ? '✅ A Meta aceitou a chamada de teste' : '⛔ A Meta recusou a chamada de teste',
+      r.ok ? `Enviada por ${how} para +${r.phone}. Peça ao mototaxista para confirmar se chegou e tocar em "Aceitar corrida".`
+        : `Por ${how} para +${r.phone}. Motivo da Meta: ${r.error || 'desconhecido'}`, 'Ok');
+    waDriverDiag(); waDriverCalls();
+  }).catch(() => { }));
 }

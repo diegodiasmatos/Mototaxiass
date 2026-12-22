@@ -588,3 +588,49 @@ test('mototaxista manda mensagem para a VAIRO: ativa as chamadas por 24 h; "pass
   out = await sim(phone, { text: 'oi', name: 'Tiao' });
   assert.ok(out.length > 0, 'segue como passageiro');
 });
+
+test('diagnóstico: número do WhatsApp sem o 9 casa com o cadastro; quem está longe aparece como "não recebe"', async () => {
+  // B (cadastro (44) 98888-0002) falou com a VAIRO por um número sem o 9
+  db.prepare(`INSERT OR REPLACE INTO wa_contacts (phone, name, last_in_at, created_at) VALUES ('554488880002', 'Tiao', ?, ?)`).run(Date.now(), Date.now());
+  db.prepare('UPDATE drivers SET last_lat = -23.55, last_lng = -46.63 WHERE user_id = ?').run(drvAId);   // A em São Paulo
+  db.prepare('UPDATE drivers SET last_lat = -24.4160, last_lng = -53.5220 WHERE user_id = ?').run(drvBId);
+  const d = await adm.req('GET', '/api/admin/whatsapp/driver-diagnostics');
+  assert.equal(d.status, 200);
+  const b = d.data.drivers.find((x: any) => x.driver_id === drvBId);
+  assert.equal(b.window_open, true, 'janela aberta mesmo com o número sem o 9');
+  assert.equal(b.wa_phone, '554488880002');
+  assert.equal(b.status, 'recebe');
+  const a = d.data.drivers.find((x: any) => x.driver_id === drvAId);
+  assert.equal(a.status, 'nao_recebe');
+  assert.ok(a.problems.some((p: string) => /longe/.test(p)));
+  assert.equal((await pax.req('GET', '/api/admin/whatsapp/driver-diagnostics')).status, 403);
+});
+
+test('testar chamada: mostra a resposta da Meta na hora (modelo recusado)', async () => {
+  const realFetch = globalThis.fetch;
+  dbMod.setSetting('wa_enabled', '1');
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input?.url ?? input);
+    if (url.includes('graph.facebook.com')) {
+      return new Response(JSON.stringify({ error: { message: '(#132000) Number of parameters does not match the expected number of params' } }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const r = await adm.req('POST', `/api/admin/whatsapp/test-driver-call/${drvAId}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.data.ok, false);
+    assert.equal(r.data.via, 'modelo', 'A não falou com a VAIRO: vai por modelo');
+    assert.match(r.data.error, /Number of parameters/);
+    // B falou com a VAIRO (número sem o 9): o teste vai com botão para esse número
+    const rb = await adm.req('POST', `/api/admin/whatsapp/test-driver-call/${drvBId}`);
+    assert.equal(rb.data.via, 'botao');
+    assert.equal(rb.data.phone, '554488880002');
+  } finally {
+    globalThis.fetch = realFetch;
+    dbMod.setSetting('wa_enabled', '0');
+  }
+  // o mototaxista toca no botão do teste
+  const out = await sim('4488880002', { button_id: 'ACEITAR:TESTE', button_title: 'Aceitar corrida' });
+  assert.match(bodies(out), /Teste recebido/);
+});
