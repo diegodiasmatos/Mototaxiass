@@ -285,6 +285,9 @@ export const driverRoutes: Route[] = [
       active_ride: active ? rideViewForDriver(active) : null,
       balance: d ? driverBalance(user!.id) : null,
       debt_limit_cents: getSettingNum('driver_debt_limit_cents'),
+      // número oficial da VAIRO: mandar mensagem abre 24 h de chamadas com botão "Aceitar"
+      whatsapp_number: getSetting('wa_enabled') === '1' && /^\d{10,13}$/.test(getSetting('wa_display_phone') || '')
+        ? getSetting('wa_display_phone') : null,
       server_time: now(),
     });
   }),

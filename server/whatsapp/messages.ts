@@ -50,8 +50,10 @@ export const WA_TEXTS: WaText[] = [
     text: 'Achei estes lugares. Qual é o seu ponto de embarque?' },
   { key: 'lista_destino', group: G_INICIO, label: 'Lista de endereços encontrados (destino)', vars: [],
     text: 'Achei estes lugares. Qual é o destino?' },
+  { key: 'cidade_sugerida', group: G_INICIO, label: 'Cidade reconhecida pelo nome (ex.: "Tupanci")', vars: ['cidade'],
+    text: '🔎 Você quis dizer a cidade de *{cidade}*? Escolha abaixo. Se quiser um endereço exato lá, pode digitar a rua também.' },
   { key: 'nao_achei', group: G_INICIO, label: 'Endereço não encontrado', vars: ['busca'],
-    text: '🤔 Não encontrei "{busca}".\nTente com o nome da rua e o número, um lugar conhecido, ou envie a localização pelo 📎.' },
+    text: '🤔 Não encontrei "{busca}".\n\nTente de outro jeito:\n• o nome de um lugar conhecido (ex.: *Rodoviária*, *Hospital*)\n• a rua e o bairro\n• o nome da cidade\n• ou envie a localização pelo 📎' },
   { key: 'lembrete_embarque', group: G_INICIO, label: 'Lembrete: falta o local de embarque', vars: [],
     text: 'Para continuar, envie sua *localização* pelo 📎 ou digite o endereço de onde você está.' },
   { key: 'lembrete_destino', group: G_INICIO, label: 'Lembrete: falta o destino', vars: [],
@@ -129,6 +131,9 @@ export const WA_TEXTS: WaText[] = [
   { key: 'mot_aceita', group: G_MOTO, label: 'Corrida aceita pelo WhatsApp', vars: ['cliente', 'embarque', 'destino', 'pagamento', 'link'],
     text: '✅ *A corrida é sua!*\n\n👤 {cliente}\n📍 {embarque}\n🏁 {destino}\n{pagamento}\n\n'
       + 'Abra o app para ir até o cliente, avisar a chegada e digitar o *código de embarque* que ele vai te dizer: {link}' },
+  { key: 'mot_janela', group: G_MOTO, label: 'Mototaxista mandou mensagem (ativa as chamadas por 24 h)', vars: ['nome'],
+    text: '✅ Pronto, {nome}! Nas próximas *24 horas* as chamadas de corrida chegam aqui com o botão *Aceitar*, mesmo com o app fechado.\n\n'
+      + 'Para continuar recebendo, mande uma mensagem por dia (ex.: "bom dia").\nPara pedir uma corrida como passageiro, escreva *passageiro*.' },
   { key: 'mot_tarde', group: G_MOTO, label: 'Outro mototaxista já pegou', vars: [],
     text: 'Outro mototaxista já pegou esta corrida. 👍 Fique de olho nas próximas!' },
   { key: 'mot_fora_cadastro', group: G_MOTO, label: 'Número fora do cadastro de mototaxistas', vars: [],

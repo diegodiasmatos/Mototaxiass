@@ -1887,12 +1887,16 @@ async function secWhatsapp() {
         <p class="muted small" style="margin-top:4px">Se não há ninguém online no app, chama na hora.</p></div>
       <div class="field"><label for="wa-max">Quantos mototaxistas chamar por corrida (mais perto primeiro)</label>
         <input class="input" id="wa-max" type="number" min="1" max="50" value="${escapeHtml(s.wa_driver_max)}"></div>
+      <div class="field"><label for="wa-radius">Chamar só quem está até (km) do embarque</label>
+        <input class="input" id="wa-radius" type="number" min="1" max="300" value="${escapeHtml(s.wa_driver_radius_km || '30')}">
+        <p class="muted small" style="margin-top:4px">Pela última posição do mototaxista no app (online ou não). Quem nunca ficou online conta como estando na cidade-sede.</p></div>
       <div class="field"><label for="wa-tpl">Modelo aprovado na Meta (para quem não falou com a VAIRO nas últimas 24 h)</label>
         <input class="input" id="wa-tpl" value="${escapeHtml(s.wa_driver_template)}" placeholder="nova_corrida_vairo">
         <p class="muted small" style="margin-top:4px">Categoria <b>Utilidade</b>, idioma ${escapeHtml(s.wa_template_lang)}, texto com 5 variáveis:
           {{1}} cliente, {{2}} embarque, {{3}} destino, {{4}} pagamento, {{5}} valor do mototaxista; botão de resposta rápida "Aceitar corrida".
           Passo a passo em docs/WHATSAPP.md.</p></div>
       <button class="btn btn-primary" id="wa-save-drv" type="button">Salvar</button>
+      <div id="wa-calls" class="mt"></div>
     </div>
 
     <div class="card">
@@ -1937,12 +1941,15 @@ async function secWhatsapp() {
     await api('/api/admin/whatsapp', { method: 'PUT', body: { settings: {
       wa_driver_mode: $('#wa-mode').value, wa_driver_fallback_s: $('#wa-wait').value.trim(),
       wa_driver_max: $('#wa-max').value.trim(), wa_driver_template: $('#wa-tpl').value.trim(),
+      wa_driver_radius_km: $('#wa-radius').value.trim(),
     } } });
   }, { okMsg: 'Salvo.' }).catch(() => { });
 
   $('#wa-support-save').onclick = () => withLoading($('#wa-support-save'), async () => {
     await api('/api/admin/whatsapp', { method: 'PUT', body: { settings: { wa_support_phone: $('#wa-support').value } } });
   }, { okMsg: 'Número salvo.' }).catch(() => { });
+
+  waDriverCalls().catch(() => { });
 
   // ---- textos do robô ----
   waTextsEditor().catch(e => { const b = $('#wa-texts-body'); if (b) b.innerHTML = `<p class="muted small">${escapeHtml(e.message)}</p>`; });
@@ -2342,4 +2349,26 @@ async function referralAdmin() {
       referralAdmin();
     }, { okMsg: 'Indicação cancelada (cupons dela desativados).' }).catch(() => { });
   });
+}
+
+
+/** Últimas chamadas aos mototaxistas pelo WhatsApp, com o motivo das falhas. */
+async function waDriverCalls() {
+  const box = $('#wa-calls');
+  if (!box) return;
+  const { calls, failed, stats } = await api('/api/admin/whatsapp/driver-calls');
+  const ST = { enviada: ['green', 'enviada'], aceita: ['green', 'aceitou'], tarde: ['gray', 'chegou tarde'], falhou: ['red', 'não chegou'] };
+  const warn = failed.length ? `<div class="testbar" style="margin:8px 0">⚠️ Nas últimas 24 h, ${stats.falhas} chamada(s) não chegaram.
+    Motivo mais comum: <b>${escapeHtml(failed[0].error || '—')}</b>.
+    ${/template|modelo|Template/i.test(failed[0].error || '') ? '<br>O <b>modelo</b> da Meta não está aprovado ou o nome/idioma não confere: só recebe quem mandou mensagem para a VAIRO nas últimas 24 h.' : ''}</div>` : '';
+  box.innerHTML = `<h4>Últimas chamadas</h4>${warn}
+    ${calls.length ? `<table class="tbl"><thead><tr><th>Quando</th><th>Mototaxista</th><th>Distância</th><th>Como</th><th>Resultado</th></tr></thead><tbody>
+    ${calls.map(c => `<tr>
+      <td data-l="Quando" class="small">${fmt.dt(c.sent_at)}<br><span class="muted">${escapeHtml((c.origin_text || '').slice(0, 40))}</span></td>
+      <td data-l="Mototaxista" class="small">${escapeHtml(c.driver_name || '')}</td>
+      <td data-l="Distância" class="small">${c.dist_m != null ? (c.dist_m / 1000).toFixed(1) + ' km' : '—'}</td>
+      <td data-l="Como" class="small">${c.via === 'modelo' ? 'modelo (fora das 24 h)' : c.via === 'botao' ? 'mensagem com botão' : '—'}</td>
+      <td data-l="Resultado" class="small"><span class="pill ${(ST[c.status] || ['gray'])[0]}">${(ST[c.status] || [0, c.status])[1]}</span>
+        ${c.error ? `<div class="muted">${escapeHtml(c.error)}</div>` : ''}</td>
+    </tr>`).join('')}</tbody></table>` : '<p class="muted small">Nenhuma chamada pelo WhatsApp ainda.</p>'}`;
 }

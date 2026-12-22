@@ -198,6 +198,11 @@ async function refreshDriver() {
   S.documents = me.documents || [];
   S.balance = me.balance;
   S.debtLimit = me.debt_limit_cents;
+  const wa = $('#drv-wa-optin');
+  if (wa) {
+    wa.hidden = !me.whatsapp_number;
+    if (me.whatsapp_number) wa.href = `https://wa.me/${me.whatsapp_number}?text=${encodeURIComponent('Quero receber corridas')}`;
+  }
   if (me.server_time) S.serverSkew = me.server_time - Date.now();
 
   clearInterval(S.pendingTimer);

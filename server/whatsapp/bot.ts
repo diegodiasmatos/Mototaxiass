@@ -25,7 +25,7 @@ import { notify, notifyAdmins, onNotify, sseSend } from '../notify.ts';
 import { availableMethods, driverBalance, getPaymentByRide, isReleasable, syncPayment } from '../payments.ts';
 import { splitCommission } from '../fares.ts';
 import { getSetting, getSettingNum } from '../db.ts';
-import { isSim, waEnabled, waSend, waSetting, type OutMsg } from './api.ts';
+import { isSim, waEnabled, waSend, waSendResult, waSetting, type OutMsg } from './api.ts';
 import { waText } from './messages.ts';
 import { chargeOf } from '../coupons.ts';
 
@@ -228,6 +228,20 @@ export async function handleInbound(m: Inbound): Promise<void> {
   // mototaxista respondendo a uma chamada de corrida
   if (m.buttonId?.startsWith('ACEITAR:')) { await driverAccept(m.phone, m.buttonId.slice(8)); return; }
 
+  // mototaxista do cadastro mandando mensagem: abre a janela de 24 h para as chamadas
+  // (para pedir corrida como passageiro, escreve "passageiro")
+  const sessNow = getSession(m.phone);
+  if (!sessNow.human && sessNow.state !== 'passageiro_mot') {
+    const drv = driverByPhone(m.phone);
+    if (drv) {
+      if (/^passageiro\b/.test(norm(m.text || ''))) { setSession(m.phone, 'passageiro_mot'); }
+      else {
+        nudge(m.phone, waText('mot_janela', { nome: String(drv.name || '').split(' ')[0] }));
+        return;
+      }
+    }
+  }
+
   const sess = getSession(m.phone);
   const t = norm(m.text || m.buttonTitle || '');
   if (sess.human) return;                         // a central está atendendo
@@ -373,18 +387,45 @@ async function pickPlace(m: Inbound, sess: any, which: 'origem' | 'destino'): Pr
     return;
   }
   const { searchAddress } = await import('../geo.ts');
-  // destino: procura perto do embarque (Paraná inteiro)
-  const found = (await searchAddress(q, undefined, false, which === 'destino' ? data.origem : null)).filter(x => x.in_coverage !== false).slice(0, 8);
+  const { cleanQuery, matchCities, fallbackQueries } = await import('./smart-search.ts');
+  const near = which === 'destino' ? data.origem : null;          // destino: procura perto do embarque
+  const ok = (list: any[]) => list.filter(x => x.in_coverage !== false);
+  const cq = cleanQuery(q);                                      // "quero ir pra cidade de X" → "X"
+  // cidade do Paraná citada pelo nome, mesmo escrito errado (Tupanci → Tupãssi)
+  const cities = matchCities(q);
+  let found = ok(await searchAddress(cq, undefined, false, near));
+  // "rua tal em Tupanci": procura a rua dentro da cidade reconhecida
+  const city = cities[0];
+  if (city && !city.whole && city.rest.replace(/\b(rua|av|avenida)\b/g, '').trim().length >= 3) {
+    const inCity = ok(await searchAddress(`${city.rest}, ${city.name}`, undefined, false, { lat: city.lat, lng: city.lng }));
+    found = [...inCity, ...found.filter(f => !inCity.some(x => x.text === f.text))];
+  }
+  // nada? tenta de outros jeitos (sem número, sem "rua", só o fim)
   if (!found.length) {
+    for (const alt of fallbackQueries(q)) {
+      found = ok(await searchAddress(alt, undefined, false, near));
+      if (found.length) break;
+    }
+  }
+  const cityRows = cities.map(c => ({ city: true, text: `${c.name} - PR (centro)`, secondary: 'Cidade', lat: c.lat, lng: c.lng,
+    whole: c.whole }));
+  // o texto é só a cidade: ela vem primeiro; senão os endereços achados vêm primeiro
+  const options = [...(city?.whole ? cityRows : []), ...found.slice(0, 8), ...(city?.whole ? [] : cityRows)].slice(0, 10);
+  if (!options.length) {
     text(m.phone, T(m.phone, 'nao_achei', { busca: q.slice(0, 80) }));
     stuck(m.phone);
     return;
   }
-  data[`${which}_opcoes`] = found.map(x => ({ text: x.text, secondary: x.secondary, lat: x.lat, lng: x.lng, place_id: x.place_id, needs_details: x.needs_details }));
+  data[`${which}_opcoes`] = options.map((x: any) => ({ text: x.text, secondary: x.secondary, lat: x.lat, lng: x.lng,
+    place_id: x.place_id, needs_details: x.needs_details, city: !!x.city }));
   say(m.phone, { list: {
-    body: T(m.phone, which === 'origem' ? 'lista_embarque' : 'lista_destino'),
+    body: city?.whole
+      ? T(m.phone, 'cidade_sugerida', { cidade: city.name })
+      : T(m.phone, which === 'origem' ? 'lista_embarque' : 'lista_destino'),
     button: 'Escolher',
-    rows: found.map((x, i) => ({ id: `opt:${i}`, title: x.text.split(',')[0], description: [x.text.split(',').slice(1).join(',').trim(), x.secondary].filter(Boolean).join(' · ') })),
+    rows: options.map((x: any, i: number) => x.city
+      ? { id: `opt:${i}`, title: `📍 ${x.text.replace(' - PR (centro)', '')}`, description: 'Centro da cidade' }
+      : { id: `opt:${i}`, title: x.text.split(',')[0], description: [x.text.split(',').slice(1).join(',').trim(), x.secondary].filter(Boolean).join(' · ') }),
   } });
   setSession(m.phone, `${which}_opcoes`, data);
 }
@@ -643,10 +684,16 @@ export function runDriverFallback(t = now()): number {
     const online = eligibleDrivers(r.origin_lat, r.origin_lng).length;
     if (online > 0 && t - r.requested_at < waitMs) continue;
     const debtLimit = getSettingNum('driver_debt_limit_cents');
+    // só quem está perto do embarque (última posição conhecida, online ou não):
+    // quem está em outra cidade/estado não recebe a chamada
+    const radiusM = Math.max(1, Number(waSetting('wa_driver_radius_km')) || 30) * 1000;
+    // quem nunca ficou online no app não tem posição: conta como estando na cidade-sede
+    const cLat = getSettingNum('center_lat'), cLng = getSettingNum('center_lng');
     const drivers = (db.prepare(`SELECT d.user_id, u.phone, u.name, d.last_lat, d.last_lng FROM drivers d JOIN users u ON u.id = d.user_id
       WHERE d.status = 'approved' AND u.blocked = 0 AND u.phone IS NOT NULL AND u.phone <> ''`).all() as any[])
       .filter(d => toWaPhone(d.phone) && driverFree(d.user_id) && driverBalance(d.user_id).debt_cents <= debtLimit)
-      .map(d => ({ ...d, dist: d.last_lat != null ? haversineM(d.last_lat, d.last_lng, r.origin_lat, r.origin_lng) : Number.MAX_SAFE_INTEGER }))
+      .map(d => ({ ...d, dist: haversineM(d.last_lat ?? cLat, d.last_lng ?? cLng, r.origin_lat, r.origin_lng) }))
+      .filter(d => d.dist <= radiusM)
       .sort((a, b) => a.dist - b.dist)
       .slice(0, max);
     const pax = db.prepare('SELECT name FROM users WHERE id = ?').get(r.passenger_id) as any;
@@ -660,27 +707,39 @@ export function runDriverFallback(t = now()): number {
     const maps = `https://maps.google.com/?q=${r.origin_lat},${r.origin_lng}`;
     for (const d of drivers) {
       const phone = (simRide ? 'sim' : '') + toWaPhone(d.phone)!;
-      try {
-        db.prepare(`INSERT INTO wa_driver_offers (ride_id, driver_id, phone, sent_at) VALUES (?,?,?,?)`).run(r.id, d.user_id, phone, t);
-      } catch { continue; }                     // já chamado
+      // janela de 24 h aberta (o mototaxista mandou mensagem para a VAIRO): mensagem com botão;
+      // fechada: só por modelo aprovado na Meta (regra do WhatsApp)
       const windowOpen = !!db.prepare('SELECT 1 FROM wa_contacts WHERE phone = ? AND last_in_at > ?').get(phone, t - 24 * 3600_000);
+      const via = windowOpen || isSim(phone) ? 'botao' : 'modelo';
+      try {
+        db.prepare(`INSERT INTO wa_driver_offers (ride_id, driver_id, phone, sent_at, via, dist_m) VALUES (?,?,?,?,?,?)`)
+          .run(r.id, d.user_id, phone, t, via, Math.round(d.dist));
+      } catch { continue; }                     // já chamado
       const name = String(pax?.name || 'Cliente').split(' ')[0];
-      if (windowOpen || isSim(phone)) {
-        say(phone, { buttons: {
+      const tpl = waSetting('wa_driver_template');
+      const markFail = (why: string) => db.prepare(`UPDATE wa_driver_offers SET status = 'falhou', error = ? WHERE ride_id = ? AND driver_id = ?`)
+        .run(why.slice(0, 300), r.id, d.user_id);
+      if (via === 'modelo' && !tpl) { markFail('Sem modelo configurado e o mototaxista não falou com a VAIRO nas últimas 24 h.'); continue; }
+      const msg: OutMsg = via === 'botao'
+        ? { buttons: {
           body: waText('mot_chamada', { cliente: name, embarque: r.origin_text, mapa: maps, destino: r.dest_text, pagamento: pay, valor: brl(split.driver_cents) }),
           buttons: [{ id: `ACEITAR:${r.id}`, title: 'Aceitar corrida' }],
-        } });
-      } else {
-        const tpl = waSetting('wa_driver_template');
-        if (!tpl) { db.prepare(`UPDATE wa_driver_offers SET status = 'falhou' WHERE ride_id = ? AND driver_id = ?`).run(r.id, d.user_id); continue; }
-        say(phone, { template: { name: tpl, lang: waSetting('wa_template_lang'),
-          params: [name, r.origin_text, r.dest_text, pay, brl(split.driver_cents)], buttons: [`ACEITAR:${r.id}`] } });
-      }
+        } }
+        : { template: { name: tpl, lang: waSetting('wa_template_lang'),
+          params: [name, r.origin_text, r.dest_text, pay, brl(split.driver_cents)], buttons: [`ACEITAR:${r.id}`] } };
+      void waSendResult(phone, msg).then(res => { if (!res.ok) markFail(res.error || 'recusado pela Meta'); });
       sent++;
     }
     if (drivers.length) rideEvent(r.id, 'whatsapp_drivers', undefined, `${drivers.length} mototaxista(s) chamados pelo WhatsApp`);
   }
   return sent;
+}
+
+/** Mototaxista aprovado com este telefone no cadastro. */
+function driverByPhone(phone: string): any {
+  const key = phoneKey(phone);
+  return key ? (db.prepare(`SELECT u.id, u.name, u.phone FROM users u JOIN drivers d ON d.user_id = u.id
+    WHERE u.role = 'driver' AND d.status = 'approved'`).all() as any[]).find(u => phoneKey(u.phone) === key) ?? null : null;
 }
 
 /** [Aceitar] tocado no WhatsApp: mesmo aceite atômico do app. */

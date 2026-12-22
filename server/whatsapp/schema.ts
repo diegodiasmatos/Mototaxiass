@@ -63,6 +63,15 @@ const WA_MIGRATIONS: { version: number; sql: string }[] = [
     ALTER TABLE wa_contacts ADD COLUMN name_set INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 3,
+    sql: `
+    -- resultado de cada chamada ao mototaxista (para a central ver por que não chegou)
+    ALTER TABLE wa_driver_offers ADD COLUMN via TEXT;        -- botao (janela de 24 h) ou modelo
+    ALTER TABLE wa_driver_offers ADD COLUMN dist_m INTEGER;  -- distância do mototaxista até o embarque
+    ALTER TABLE wa_driver_offers ADD COLUMN error TEXT;      -- motivo da recusa da Meta
+    `,
+  },
 ];
 
 export function initWhatsappDb(): void {
