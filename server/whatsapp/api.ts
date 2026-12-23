@@ -128,14 +128,30 @@ export async function waSend(phone: string, m: OutMsg, byUser?: string): Promise
   return (await waSendResult(phone, m, byUser)).ok;
 }
 
+/**
+ * Envios para o mesmo número saem um de cada vez, na ordem: sem isso, uma
+ * mensagem curta podia chegar antes da anterior (ex.: o QR do Pix depois do
+ * texto, "Para onde vamos?" antes de "✅ Embarque") e a conversa parecia errada.
+ */
+const _sendChains = new Map<string, Promise<unknown>>();
+
 /** Como waSend, mas devolve também o motivo quando a Meta recusa. */
-export async function waSendResult(phone: string, m: OutMsg, byUser?: string): Promise<{ ok: boolean; error?: string }> {
+export function waSendResult(phone: string, m: OutMsg, byUser?: string): Promise<{ ok: boolean; error?: string }> {
+  // registra na hora (a central e o simulador veem na ordem certa); o envio à Meta entra na fila do número
   const mid = id('wam');
   const s = summary(m);
   db.prepare(`INSERT INTO wa_messages (id, phone, direction, type, body, payload, status, by_user, at)
     VALUES (?,?,?,?,?,?,?,?,?)`).run(mid, phone, 'out', s.type, s.body, JSON.stringify(m).slice(0, 20000),
     isSim(phone) ? 'simulado' : 'enviando', byUser ?? null, now());
-  if (isSim(phone)) return { ok: true };
+  if (isSim(phone)) return Promise.resolve({ ok: true });
+  const prev = _sendChains.get(phone) || Promise.resolve();
+  const next = prev.catch(() => { }).then(() => sendNow(mid, phone, m));
+  _sendChains.set(phone, next);
+  void next.finally(() => { if (_sendChains.get(phone) === next) _sendChains.delete(phone); });
+  return next;
+}
+
+async function sendNow(mid: string, phone: string, m: OutMsg): Promise<{ ok: boolean; error?: string }> {
   const fail = (why: string) => {
     db.prepare(`UPDATE wa_messages SET status = 'falhou', error = ? WHERE id = ?`).run(why.slice(0, 300), mid);
     console.error(`[whatsapp] envio para …${phone.slice(-4)} falhou: ${why}`);

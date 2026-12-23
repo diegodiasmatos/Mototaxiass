@@ -634,3 +634,68 @@ test('testar chamada: mostra a resposta da Meta na hora (modelo recusado)', asyn
   const out = await sim('4488880002', { button_id: 'ACEITAR:TESTE', button_title: 'Aceitar corrida' });
   assert.match(bodies(out), /Teste recebido/);
 });
+
+// ---------------------------------------------------------------
+// Cenários de clientes reais: o robô sempre responde e não trava
+// ---------------------------------------------------------------
+const outCount = (phone: string) => (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE phone = ? AND direction = 'out'`).get('sim55' + phone) as any).c;
+
+test('primeira mensagem já é a localização de fora da área: responde com o motivo (antes ficava mudo)', async () => {
+  const phone = '44911110030';
+  let out = await sim(phone, { lat: -23.55, lng: -46.63, address: 'Avenida Paulista' });   // São Paulo
+  assert.match(bodies(out), /Como você gostaria de ser chamado/);
+  out = await sim(phone, { text: 'Rita' });
+  assert.match(bodies(out), /fora da área de atendimento/);
+  assert.ok(!/Algo deu errado/.test(bodies(out)));
+});
+
+test('cliente sem pedido escreve o que quer ("preciso de uma moto pra ir no mercado"): começa o pedido', async () => {
+  const phone = '44911110031';
+  await sim(phone, { text: 'oi', name: 'Gabi' });
+  await sim(phone, { text: 'Gabi' });
+  await sim(phone, { text: 'cancelar' });
+  let out = await sim(phone, { text: 'preciso de uma moto pra ir no mercado' });
+  assert.equal(out.at(-1)?.type, 'location_request', 'pergunta onde está');
+  await sim(phone, { text: 'cancelar' });
+  out = await sim(phone, { text: 'ok' });
+  assert.match(bodies(out), /Mande \*oi\*/, '"ok" só recebe a dica');
+});
+
+test('pedido parado há 2 horas continua de onde parou (antes pedia "mande oi")', async () => {
+  const phone = '44911110032';
+  await sim(phone, { text: 'oi', name: 'Bruna' });
+  await sim(phone, { text: 'Bruna' });
+  db.prepare('UPDATE wa_sessions SET updated_at = ? WHERE phone = ?').run(Date.now() - 2 * 3600_000, 'sim55' + phone);
+  const out = await sim(phone, { ...ORIG, address: 'Praça Central' });
+  assert.match(bodies(out), /Embarque: \*?Praça Central/);
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('atendente que não responde em 30 min: o robô volta a atender (antes o cliente ficava sem resposta)', async () => {
+  const phone = '44911110033';
+  await sim(phone, { text: 'oi', name: 'Paulo' });
+  await sim(phone, { text: 'Paulo' });
+  await sim(phone, { text: 'atendente' });
+  assert.equal((await sim(phone, { text: 'alguém aí?' })).length, 0, 'logo depois: a central está atendendo');
+  db.prepare('UPDATE wa_sessions SET updated_at = ? WHERE phone = ?').run(Date.now() - 31 * 60_000, 'sim55' + phone);
+  const out = await sim(phone, { text: 'oi' });
+  assert.ok(out.length > 0, 'robô respondeu');
+  assert.equal((db.prepare('SELECT human FROM wa_sessions WHERE phone = ?').get('sim55' + phone) as any).human, 0);
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('maratona de mensagens estranhas: toda mensagem de texto recebe resposta e nenhuma dá erro', async () => {
+  const phone = '44911110034';
+  const msgs: any[] = [
+    { text: 'Boa noite', name: 'Zé da Silva' }, { text: '👍' }, { text: 'meu nome é José' }, { text: '?' },
+    { text: 'to na praça' }, { button_id: 'opt:99', button_title: 'coisa' }, { text: 'rua sem nome 0' },
+    { text: 'quero ir pra cidade de tupanci' }, { button_id: 'cat:inexistente', button_title: 'Econômica' },
+    { text: 'cancelar' }, { text: 'kkkk' }, { text: 'quero uma corrida' }, { text: 'atendente' },
+  ];
+  for (const m of msgs) {
+    const before = outCount(phone);
+    const out = await sim(phone, m);
+    assert.ok(!/Algo deu errado/.test(bodies(out)), `sem erro para ${JSON.stringify(m)}`);
+    if (m.text && !['👍', '?', 'kkkk'].includes(m.text)) assert.ok(outCount(phone) > before, `respondeu a ${JSON.stringify(m)}`);
+  }
+});

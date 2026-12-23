@@ -36,7 +36,10 @@ import { chargeOf } from '../coupons.ts';
 const brl = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
 const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const ACTIVE = ['pending_payment', 'requested', 'accepted', 'in_progress', 'awaiting_confirmation', 'disputed'];
-const SESSION_TTL = 30 * 60_000;
+const SESSION_TTL = 6 * 3600_000;        // pedido parado há mais que isso recomeça do zero
+const HUMAN_TTL = 30 * 60_000;           // atendente sem responder por 30 min: o robô volta
+/** Respostas curtas que não são pedido ("ok", "obrigado", "?"): não recomeçam o pedido sozinhas. */
+const ACK = /^(ok+|okay|blz|beleza|obrigad[oa]|obg|vlw|valeu|sim|nao|ta|tá|certo|entendi|show|top|massa|\?+|!+|\.+|kk+|haha+|rs+|tchau|ate mais|boa)$/;
 
 /** DDD + 8 últimos dígitos: casa o número do WhatsApp com o do cadastro (com ou sem o 9). */
 export function phoneKey(p: string | null | undefined): string | null {
@@ -215,12 +218,27 @@ function logInbound(m: Inbound): boolean {
   }
 }
 
-const GREETINGS = /^(oi+|ola|opa|bom dia|boa tarde|boa noite|menu|inicio|comecar|corrida|quero (uma )?corrida|preciso de (uma )?corrida|moto|mototaxi)\b/;
+const GREETINGS = /^(oi+e?|ola|opa|eae|e ai|eai|salve|hello|hey|bom dia|boa tarde|boa noite|menu|inicio|comecar|pedir|corrida|quero (uma? )?(corrida|moto|mototaxi|moto taxi)|preciso de (uma? )?(corrida|moto|mototaxi|moto taxi)|tem (moto|mototaxi)|moto|mototaxi|moto taxi)\b/;
 const HELP = /^(atendente|humano|falar com (um )?atendente|ajuda|suporte)\b/;
 
-/** Processa uma mensagem recebida (webhook da Meta ou simulador). */
+/**
+ * Processa uma mensagem recebida (webhook da Meta ou simulador). Qualquer
+ * erro vira uma resposta ao cliente — o robô nunca fica mudo.
+ */
 export async function handleInbound(m: Inbound): Promise<void> {
   if (!logInbound(m)) return;
+  try {
+    await handleInboundInner(m);
+  } catch (e: any) {
+    try {
+      text(m.phone, e instanceof ApiError ? `⚠️ ${e.message}` : T(m.phone, 'erro'));
+      offerHuman(m.phone);
+    } catch { /* sem como responder */ }
+    if (!(e instanceof ApiError)) console.error('[whatsapp] erro na conversa:', e?.stack || e?.message || e);
+  }
+}
+
+async function handleInboundInner(m: Inbound): Promise<void> {
   const c = touchContact(m.phone, m.name);
   if (c.blocked) return;
   if (m.type === 'other' && SILENT_TYPES.includes(m.raw || '')) return;
@@ -243,9 +261,17 @@ export async function handleInbound(m: Inbound): Promise<void> {
     }
   }
 
-  const sess = getSession(m.phone);
+  let sess = getSession(m.phone);
   const t = norm(m.text || m.buttonTitle || '');
-  if (sess.human) return;                         // a central está atendendo
+  if (sess.human) {
+    // a central está atendendo; se ninguém respondeu em 30 min, o robô volta
+    // (antes o cliente ficava sem resposta para sempre)
+    const lastAdmin = (db.prepare(`SELECT MAX(at) at FROM wa_messages WHERE phone = ? AND direction = 'out' AND by_user IS NOT NULL`)
+      .get(m.phone) as any)?.at || 0;
+    if (now() - Math.max(sess.updated_at || 0, lastAdmin) < HUMAN_TTL) return;
+    setSession(m.phone, sess.state, sess.data, 0);
+    sess = getSession(m.phone);
+  }
   if (HELP.test(t)) { handoff(m.phone, c, 'pediu um atendente'); return; }
 
   // Primeiro contato: boas-vindas (com os links dos Termos e da Privacidade) e já começa o pedido
@@ -289,6 +315,8 @@ export async function handleInbound(m: Inbound): Promise<void> {
       if (!c.name_set) { startOrder(m.phone, c, { lat: m.lat, lng: m.lng, address: m.address }); return; }
       setSession(m.phone, 'origem'); await pickPlace(m, { data: {} }, 'origem'); return;
     }
+    // qualquer texto que não seja só "ok/obrigado/?" é intenção de pedir: começa o pedido
+    if (m.type === 'text' && t && !ACK.test(t)) { startOrder(m.phone, c); return; }
     nudge(m.phone, T(m.phone, 'dica_inicio'));
     setSession(m.phone, 'inicio');
     return;

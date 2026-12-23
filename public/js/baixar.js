@@ -6,8 +6,11 @@
   const isAndroid = /Android/.test(ua);
   const isSamsung = /SamsungBrowser/.test(ua);
   // navegadores embutidos (Instagram, Facebook, TikTok…): não instalam apps de site
-  const inApp = /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|LinkedInApp|Snapchat/i.test(ua)
+  const inApp = /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|LinkedInApp|Snapchat|WhatsApp|Telegram|Kwai|Pinterest|Threads|BytedanceWebview/i.test(ua)
     || (isAndroid && /; wv\)/.test(ua));
+  // navegadores que não instalam (ou instalam com outro caminho): pede o Chrome / o Safari
+  const iosOther = isIOS && /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+  const androidOther = isAndroid && !isSamsung && /MiuiBrowser|XiaoMi|UCBrowser|OPR\/|Opera|HeyTapBrowser|OppoBrowser|VivoBrowser|HuaweiBrowser|YaBrowser|DuckDuckGo|Firefox/i.test(ua);
 
   $('#dl-logo').innerHTML = LOGO_MARK;
 
@@ -24,6 +27,19 @@
 
   // ----- já instalado / dentro de outro app -----
   if (isStandalone()) showInstalled();
+  if (!inApp && (iosOther || androidOther)) {
+    const box = $('#dl-inapp');
+    box.hidden = false;
+    box.querySelector('b').textContent = iosOther ? 'No iPhone, instale pelo Safari' : 'Para instalar, abra no Chrome';
+    box.querySelector('p').innerHTML = iosOther
+      ? 'Copie o link e abra no <b>Safari</b>. (No Chrome do iPhone também dá: toque em <b>Compartilhar ⬆️</b> na barra de endereço e em <b>“Adicionar à Tela de Início”</b>.)'
+      : 'Este navegador não instala apps de site. Abra este link no <b>Google Chrome</b> e toque em <b>“Instalar o app”</b>.';
+    if (androidOther) {
+      const a = $('#dl-open-chrome');
+      a.hidden = false;
+      a.href = `intent://${location.host}/baixar#Intent;scheme=https;package=com.android.chrome;end`;
+    }
+  }
   if (inApp) {
     $('#dl-inapp').hidden = false;
     if (isAndroid) {
@@ -55,6 +71,10 @@
   // ----- compartilhar -----
   const msg = 'Instale a VAIRO, corridas de moto em Assis Chateaubriand com preço na hora:';
   $('#dl-wa').href = `https://wa.me/?text=${encodeURIComponent(`${msg} ${URL_BAIXAR}`)}`;
+  $('#dl-copy-top').onclick = async () => {
+    try { await navigator.clipboard.writeText(URL_BAIXAR); toast('Link copiado! Cole no navegador.', 'ok'); }
+    catch { toast(URL_BAIXAR); }
+  };
   $('#dl-copy').onclick = async () => {
     try { await navigator.clipboard.writeText(URL_BAIXAR); toast('Link copiado!', 'ok'); }
     catch { toast(URL_BAIXAR); }
