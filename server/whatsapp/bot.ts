@@ -23,7 +23,7 @@ import { acceptRide } from '../drivers.ts';
 import { recordTermsAcceptance } from '../account.ts';
 import { notify, notifyAdmins, onNotify, sseSend } from '../notify.ts';
 import { availableMethods, driverBalance, getPaymentByRide, isReleasable, syncPayment } from '../payments.ts';
-import { splitCommission } from '../fares.ts';
+import { splitCommission, allFares } from '../fares.ts';
 import { getSetting, getSettingNum } from '../db.ts';
 import { isSim, waEnabled, waSend, waSendResult, waSetting, type OutMsg } from './api.ts';
 import { waText } from './messages.ts';
@@ -67,6 +67,10 @@ function nomeOf(phone: string): string {
 }
 
 const NOT_A_NAME = /^(oi+|ola|opa|bom dia|boa tarde|boa noite|sim|nao|ok|blz|beleza|obrigad[oa]|valeu|corrida|moto|mototaxi|cancelar|sair|atendente|ajuda|teste)$/;
+/** Palavras que nunca aparecem num nome: a pessoa escreveu uma pergunta ou um pedido. */
+const SENTENCE = /\b(corridas?|reais|real|quanto|preco|valor|custa|cobra|taxa|quero|queria|preciso|gostaria|moto|mototaxi|rua|avenida|av|onde|pra|para|ir|vai|vou|tem|aqui|agora|hoje|como|qual|que|voce|vcs?|centro|bairro|perto)\b/;
+/** Pergunta de preço ("quanto é?", "a corrida é 6 reais?"). */
+const PRICE_Q = /\b(quanto|preco|precos|valor|valores|reais|custa|cobra|tabela|taxa)\b|r\$/;
 /**
  * Nome digitado pelo cliente → nome limpo ("maria da silva" → "Maria da Silva").
  * Tira "meu nome é", emojis e números. Vazio se não parece um nome.
@@ -78,6 +82,7 @@ export function cleanName(raw: string): string {
   const words = s.split(' ').filter(Boolean);
   const letters = s.replace(/[^\p{L}]/gu, '').length;
   if (letters < 2 || s.length > 60 || words.length > 6 || NOT_A_NAME.test(norm(s))) return '';
+  if (/[?$]/.test(String(raw || '')) || SENTENCE.test(norm(s))) return '';
   const SMALL = ['da', 'de', 'do', 'das', 'dos', 'e'];
   if (s === s.toLowerCase() || s === s.toUpperCase()) {
     s = words.map((w, i) => (i > 0 && SMALL.includes(w.toLowerCase()) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(' ');
@@ -126,6 +131,43 @@ function stuck(phone: string): void {
  * Lembrete que não se repete: se o robô acabou de mandar o mesmo texto
  * (últimos 3 min), fica quieto — evita parecer que manda mensagem sozinho.
  */
+/** A última mensagem do robô foi esta mesma, há menos de 3 min? (não repete em seguida) */
+function justSaid(phone: string, body: string): boolean {
+  const last = db.prepare(`SELECT body, at FROM wa_messages WHERE phone = ? AND direction = 'out' ORDER BY at DESC, rowid DESC LIMIT 1`).get(phone) as any;
+  return !!last && last.body === body && now() - last.at < 3 * 60_000;
+}
+
+function getContact(phone: string): any { return db.prepare('SELECT * FROM wa_contacts WHERE phone = ?').get(phone); }
+
+/**
+ * Cliente parou no meio do pedido (ex.: "Onde você está?" sem resposta):
+ * depois de alguns minutos o robô chama uma vez, com o botão e um exemplo
+ * de endereço. Só dentro da janela de 24 h (a pessoa escreveu há pouco).
+ */
+export function remindStalled(): number {
+  const mins = Number(waSetting('wa_reminder_min')) || 0;
+  if (mins <= 0) return 0;
+  const t = now();
+  const rows = db.prepare(`SELECT s.phone, s.state, s.data, s.updated_at FROM wa_sessions s
+    JOIN wa_contacts c ON c.phone = s.phone
+    WHERE s.human = 0 AND c.blocked = 0 AND s.state IN ('nome','origem','destino','origem_opcoes','destino_opcoes','categoria','pagamento')
+      AND s.updated_at < ? AND s.updated_at > ?`).all(t - mins * 60_000, t - 60 * 60_000) as any[];
+  let sent = 0;
+  for (const r of rows) {
+    const data = r.data ? JSON.parse(r.data) : {};
+    if (data.lembrado) continue;
+    const last = db.prepare(`SELECT direction FROM wa_messages WHERE phone = ? ORDER BY at DESC, rowid DESC LIMIT 1`).get(r.phone) as any;
+    if (!last || last.direction !== 'out') continue;        // a pessoa respondeu: não é abandono
+    data.lembrado = 1;
+    db.prepare('UPDATE wa_sessions SET data = ? WHERE phone = ?').run(JSON.stringify(data), r.phone);  // não mexe no updated_at
+    const body = T(r.phone, r.state === 'destino' || r.state === 'destino_opcoes' ? 'parado_destino' : r.state === 'origem' || r.state === 'origem_opcoes' ? 'parado_embarque' : 'parado_outros');
+    if (r.state === 'origem' || r.state === 'destino') say(r.phone, { location_request: body });
+    else text(r.phone, body);
+    sent++;
+  }
+  return sent;
+}
+
 function nudge(phone: string, body: string): void {
   const last = db.prepare(`SELECT body, at FROM wa_messages WHERE phone = ? AND direction = 'out' ORDER BY at DESC, rowid DESC LIMIT 1`).get(phone) as any;
   if (last && last.body === body && now() - last.at < 3 * 60_000) return;
@@ -281,13 +323,43 @@ async function handleInboundInner(m: Inbound): Promise<void> {
     if (c.user_id) recordTermsAcceptance(c.user_id);
     const base = (process.env.PUBLIC_URL || getSetting('public_url') || 'https://assis-mototaxi.fly.dev').replace(/\/$/, '');
     text(m.phone, T(m.phone, 'boas_vindas', { cidade: getSetting('city_name').split('-')[0].trim(), termos: `${base}/termos`, privacidade: `${base}/privacidade` }));
-    startOrder(m.phone, c, m.type === 'location' ? { lat: m.lat, lng: m.lng, address: m.address } : undefined);
+    await startOrder(m.phone, c, m.type === 'location' ? { lat: m.lat, lng: m.lng, address: m.address } : undefined);
     return;
   }
 
   const user = passengerOf(c);
   const ride = activeRideOf(user.id);
   if (ride) { await duringRide(m, t, user, ride, sess); return; }
+
+  // pergunta de preço em qualquer passo: responde e continua de onde parou
+  if (m.type === 'text' && PRICE_Q.test(t) && !/\b(rua|r\.|avenida|av)\b/.test(t)) {
+    text(m.phone, priceAnswer(m.phone));
+    if (sess.state === 'nome' && !c.name_set) { startOrder(m.phone, c); return; }
+    const fresh = sess.updated_at && now() - sess.updated_at <= SESSION_TTL;
+    if (fresh && ['origem', 'destino', 'origem_opcoes', 'destino_opcoes'].includes(sess.state)) { repeatStep(m.phone, sess.state); return; }
+    if (!fresh || ['inicio', 'termos', 'avaliacao'].includes(sess.state)) { await startOrder(m.phone, c); return; }
+    return;
+  }
+
+  // botão "Sou Fulano" tocado depois que o robô já seguiu: aceita e repete o passo atual
+  if (m.buttonId === 'nome_perfil' && sess.state !== 'nome') {
+    const n = cleanName(String(m.buttonTitle || '').replace(/^Sou\s+/i, ''));
+    if (n && !c.name_set) saveName(m.phone, c, n);
+    repeatStep(m.phone, sess.state, sess.state === 'origem' ? T(m.phone, 'pedir_embarque') : undefined);
+    if (!['origem', 'destino', 'origem_opcoes', 'destino_opcoes'].includes(sess.state)) await startOrder(m.phone, getContact(m.phone));
+    return;
+  }
+
+  // "meu nome é…" a qualquer momento: corrige o nome (o mototaxista vê)
+  if (m.type === 'text' && sess.state !== 'nome' && /^(meu nome (e|eh)|me chamo|pode me chamar de)\s+/.test(t)) {
+    const n = cleanName(m.text || '');
+    if (n) {
+      saveName(m.phone, c, n);
+      text(m.phone, T(m.phone, 'nome_ok', { nome: n.split(' ')[0] }));
+      repeatStep(m.phone, sess.state);
+      return;
+    }
+  }
 
   // resposta à pergunta do nome
   if (sess.state === 'nome' && !c.name_set && !['cancelar', 'sair'].includes(t)) { await handleName(m, user, sess); return; }
@@ -296,7 +368,7 @@ async function handleInboundInner(m: Inbound): Promise<void> {
   if (sess.state === 'avaliacao' && m.buttonId?.startsWith('nota:')) { rate(m.phone, user, sess.data.rideId, Number(m.buttonId.slice(5))); return; }
 
   // cumprimento ou pedido de corrida: (re)começa o pedido
-  if (GREETINGS.test(t)) { startOrder(m.phone, c); return; }
+  if (GREETINGS.test(t)) { await startOrder(m.phone, c); return; }
 
   const stale = !sess.updated_at || now() - sess.updated_at > SESSION_TTL;
   const idle = stale || sess.state === 'inicio' || sess.state === 'termos' || sess.state === 'avaliacao';
@@ -312,11 +384,11 @@ async function handleInboundInner(m: Inbound): Promise<void> {
   // qualquer outra coisa ("?", "ok", figurinha…) não recomeça o pedido sozinha
   if (idle) {
     if (m.type === 'location') {
-      if (!c.name_set) { startOrder(m.phone, c, { lat: m.lat, lng: m.lng, address: m.address }); return; }
+      if (!c.name_set) { await startOrder(m.phone, c, { lat: m.lat, lng: m.lng, address: m.address }); return; }
       setSession(m.phone, 'origem'); await pickPlace(m, { data: {} }, 'origem'); return;
     }
     // qualquer texto que não seja só "ok/obrigado/?" é intenção de pedir: começa o pedido
-    if (m.type === 'text' && t && !ACK.test(t)) { startOrder(m.phone, c); return; }
+    if (m.type === 'text' && t && !ACK.test(t)) { await startOrder(m.phone, c); return; }
     nudge(m.phone, T(m.phone, 'dica_inicio'));
     setSession(m.phone, 'inicio');
     return;
@@ -330,7 +402,7 @@ async function handleInboundInner(m: Inbound): Promise<void> {
       case 'destino_opcoes': await choosePlace(m, sess, 'destino'); break;
       case 'categoria': await chooseCategory(m, sess, user); break;
       case 'pagamento': await choosePayment(m, sess, user); break;
-      default: startOrder(m.phone, c);
+      default: await startOrder(m.phone, c);
     }
   } catch (e: any) {
     text(m.phone, e instanceof ApiError ? `⚠️ ${e.message}` : T(m.phone, 'erro'));
@@ -344,9 +416,18 @@ async function handleInboundInner(m: Inbound): Promise<void> {
 // ---------------------------------------------------------------
 
 /** Começo do pedido: na primeira vez pergunta o nome; depois, onde o cliente está. */
-function startOrder(phone: string, c: any, pendingLoc?: { lat?: number; lng?: number; address?: string }): void {
+function startOrder(phone: string, c: any, pendingLoc?: { lat?: number; lng?: number; address?: string }): void | Promise<void> {
   if (c?.name_set) { askOrigin(phone); return; }
   const perfil = cleanName(c?.name || '');
+  if (perfil && perfil.toLowerCase() !== 'cliente whatsapp') {
+    saveName(phone, c, perfil);
+    if (pendingLoc && Number.isFinite(pendingLoc.lat) && Number.isFinite(pendingLoc.lng)) {
+      setSession(phone, 'origem');
+      return pickPlace({ phone, type: 'location', lat: pendingLoc.lat, lng: pendingLoc.lng, address: pendingLoc.address } as Inbound, { data: {} }, 'origem');
+    }
+    askOrigin(phone);
+    return;
+  }
   const body = T(phone, 'pedir_nome');
   if (perfil) {
     say(phone, { buttons: { body, buttons: [{ id: 'nome_perfil', title: `Sou ${perfil.split(' ')[0]}`.slice(0, 20) }] } });
@@ -363,8 +444,7 @@ async function handleName(m: Inbound, user: SessionUser, sess: any): Promise<voi
     stuck(m.phone);
     return;
   }
-  db.prepare('UPDATE wa_contacts SET name = ?, name_set = 1 WHERE phone = ?').run(name, m.phone);
-  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id);
+  saveName(m.phone, { user_id: user.id }, name);
   text(m.phone, T(m.phone, 'nome_ok', { nome: name.split(' ')[0] }));
   const loc = data.pending_loc;
   if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng)) {
@@ -373,6 +453,31 @@ async function handleName(m: Inbound, user: SessionUser, sess: any): Promise<voi
     return;
   }
   askOrigin(m.phone);
+}
+
+function saveName(phone: string, c: any, name: string): void {
+  db.prepare('UPDATE wa_contacts SET name = ?, name_set = 1 WHERE phone = ?').run(name, phone);
+  if (c?.user_id) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, c.user_id);
+}
+
+/** Tarifa em uma frase, para quem pergunta o preço no meio do pedido. */
+function priceAnswer(phone: string): string {
+  const fares = allFares();
+  const f = fares.find((x: any) => x.category === 'economica') || fares[0];
+  if (!f) return T(phone, 'preco_info', { base: '', km: '', por_km: '' }).split('\n')[0];
+  const money = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  return T(phone, 'preco_info', { base: money(f.base_cents), km: (f.included_m / 1000).toLocaleString('pt-BR'), por_km: money(f.per_km_cents) });
+}
+
+/** Repete o passo atual COM o botão (antes ia só um texto e a pessoa não sabia o que fazer). */
+function repeatStep(phone: string, state: string, body?: string): void {
+  if (state === 'origem' || state === 'destino') {
+    const b = body || T(phone, state === 'origem' ? 'lembrete_embarque' : 'lembrete_destino');
+    if (!justSaid(phone, b)) say(phone, { location_request: b });
+    return;
+  }
+  if (state.endsWith('_opcoes')) { nudge(phone, body || T(phone, 'lembrete_opcoes')); return; }
+  if (body) nudge(phone, body);
 }
 
 function askOrigin(phone: string): void {
@@ -411,7 +516,8 @@ async function pickPlace(m: Inbound, sess: any, which: 'origem' | 'destino'): Pr
   const q = (m.text || '').trim();
   if (q.length < 3) {
     // áudio, foto, figurinha…: explica uma vez; texto curto ("1", "?"): lembra o passo — sem repetir em seguida
-    nudge(m.phone, T(m.phone, m.type === 'other' ? 'midia_nao_entendo' : which === 'origem' ? 'lembrete_embarque' : 'lembrete_destino'));
+    if (m.type === 'other') nudge(m.phone, T(m.phone, 'midia_nao_entendo'));
+    else repeatStep(m.phone, which);
     stuck(m.phone);
     return;
   }
@@ -906,6 +1012,7 @@ export function startWhatsapp(): void {
   onNotify(onRideNotice);
   const timer = setInterval(() => {
     try { runDriverFallback(); } catch (e: any) { console.error('[whatsapp] chamada de mototaxistas:', e?.message || e); }
+    try { remindStalled(); } catch (e: any) { console.error('[whatsapp] lembrete de pedido parado:', e?.message || e); }
     syncWhatsappPix().catch(() => { });
   }, 10_000);
   timer.unref();

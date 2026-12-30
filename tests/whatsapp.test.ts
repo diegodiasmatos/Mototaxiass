@@ -318,7 +318,6 @@ test('atendimento desligado: corrida do app não chama mototaxista de verdade pe
 test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" recebem a dica', async () => {
   const phone = '44911110009';
   let out = await sim(phone, { text: 'oi', name: 'Ana Cliente' });
-  out = await sim(phone, { button_id: 'nome_perfil', button_title: 'Sou Ana' });
   assert.equal(out.at(-1).type, 'location_request');
   out = await sim(phone, { text: 'cancelar' });
   assert.match(bodies(out), /Pedido cancelado/);
@@ -342,8 +341,7 @@ test('sem pedido em andamento: só "oi" ou localização recomeçam; "?" e "ok" 
 
 test('reação, figurinha não suportada e aviso de sistema: o robô não responde', async () => {
   const phone = '44911110010';
-  await sim(phone, { text: 'oi', name: 'Bia' });
-  await sim(phone, { text: 'Bia' });
+  await sim(phone, { text: 'oi', name: 'Bia' });   // nome do perfil vale: já pede o embarque
   const { handleInbound } = bot;
   for (const raw of ['reaction', 'unsupported', 'system']) {
     const before = (db.prepare(`SELECT COUNT(*) c FROM wa_messages WHERE phone = ? AND direction = 'out'`).get('sim55' + phone) as any).c;
@@ -383,9 +381,8 @@ test('mensagens do robô: a central personaliza, o robô usa e dá para voltar a
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.data.changed, ['pedir_embarque']);
   const phone = '44911110011';
-  await sim(phone, { text: 'oi', name: 'Rafa Souza' });
-  const out = await sim(phone, { text: 'Rafael' });
-  assert.equal(out.at(-1).body, 'E aí, Rafael! Manda tua localização 📍');
+  const out = await sim(phone, { text: 'oi', name: 'Rafa Souza' });
+  assert.equal(out.at(-1).body, 'E aí, Rafa! Manda tua localização 📍');
   await sim(phone, { text: 'cancelar' });
 
   // apagar o texto volta ao padrão
@@ -428,15 +425,80 @@ test('nome: o robô pergunta na primeira corrida, entende "meu nome é…", não
   await sim(phone, { text: 'cancelar' });
 });
 
-test('nome: botão com o nome do perfil e localização enviada antes do nome', async () => {
+test('nome: com nome no perfil do WhatsApp não pergunta, já pede o embarque (um passo a menos)', async () => {
   const phone = '44911110013';
   let out = await sim(phone, { text: 'oi', name: 'Pedro Alves' });
-  assert.deepEqual(buttonsOf(out).map((b: any) => b.title), ['Sou Pedro']);
-  out = await sim(phone, { ...ORIG, address: 'Praça Central' });   // mandou a localização em vez do nome
-  assert.match(bodies(out), /Não consegui entender o nome/);
-  out = await sim(phone, { button_id: 'nome_perfil', button_title: 'Sou Pedro' });
+  assert.equal(buttonsOf(out).length, 0, 'sem pergunta do nome');
+  assert.equal(out.at(-1).type, 'location_request');
+  assert.match(out.at(-1).body, /Onde você está, Pedro\?/);
+  out = await sim(phone, { ...ORIG, address: 'Praça Central' });
+  assert.match(bodies(out), /Embarque: \*?Praça Central/);
+  const c = db.prepare('SELECT c.name, c.name_set, u.name uname FROM wa_contacts c JOIN users u ON u.id = c.user_id WHERE c.phone = ?').get('sim55' + phone) as any;
+  assert.equal(c.name, 'Pedro Alves'); assert.equal(c.name_set, 1); assert.equal(c.uname, 'Pedro Alves', 'o mototaxista vê o nome');
+  await sim(phone, { text: 'cancelar' });
+  // "meu nome é…" no meio do pedido corrige o nome e repete o passo
+  await sim(phone, { text: 'oi' });
+  out = await sim(phone, { text: 'meu nome é Pedro Henrique' });
   assert.match(bodies(out), /Prazer, Pedro!/);
-  assert.match(bodies(out), /Embarque: \*?Praça Central/, 'a localização mandada antes vale como embarque');
+  assert.equal(out.at(-1).type, 'location_request');
+  assert.equal((db.prepare('SELECT name FROM wa_contacts WHERE phone = ?').get('sim55' + phone) as any).name, 'Pedro Henrique');
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('primeira corrida, perfil sem nome: localização mandada antes do nome vale como embarque', async () => {
+  const phone = '44911110041';
+  let out = await sim(phone, { text: 'oi', name: '🙂' });
+  assert.match(bodies(out), /Como você gostaria de ser chamado/);
+  out = await sim(phone, { ...ORIG, address: 'Praça Central' });
+  assert.match(bodies(out), /Não consegui entender o nome/);
+  out = await sim(phone, { text: 'Pedro' });
+  assert.match(bodies(out), /Prazer, Pedro!/);
+  assert.match(bodies(out), /Embarque: \*?Praça Central/);
+  await sim(phone, { text: 'cancelar' });
+});
+
+test('caso real: "As corridas é 6 reais?" não vira nome; responde o preço e segue com o botão', async () => {
+  const phone = '44911110042';
+  let out = await sim(phone, { text: 'oi', name: '✨' });
+  assert.match(bodies(out), /Como você gostaria de ser chamado/);
+  out = await sim(phone, { text: 'As corridas e 6 reais' });
+  assert.ok(!/Prazer, As/.test(bodies(out)), 'pergunta não vira nome');
+  assert.match(bodies(out), /A corrida começa em \*R\$/);
+  assert.match(bodies(out), /Como você gostaria de ser chamado/, 'volta a perguntar o nome');
+  assert.equal((db.prepare('SELECT name_set FROM wa_contacts WHERE phone = ?').get('sim55' + phone) as any).name_set, 0);
+  out = await sim(phone, { text: 'Ana' });
+  assert.equal(out.at(-1).type, 'location_request');
+  // no passo do embarque, perguntou o preço: responde e manda o botão de novo
+  out = await sim(phone, { text: 'quanto fica a corrida?' });
+  assert.match(bodies(out), /A corrida começa em/);
+  assert.equal(out.at(-1).type, 'location_request');
+  // tocou no botão "Sou …" de uma mensagem antiga: não trava, repete o passo com o botão
+  out = await sim(phone, { button_id: 'nome_perfil', button_title: 'Sou Ana' });
+  assert.equal(out.at(-1).type, 'location_request');
+  assert.ok(!/📎/.test(bodies(out)));
+  await sim(phone, { text: 'cancelar' });
+  assert.equal(bot.cleanName('As corridas e 6 reais'), '');
+  assert.equal(bot.cleanName('quanto é a corrida?'), '');
+  assert.equal(bot.cleanName('quero uma moto'), '');
+});
+
+test('cliente parou em "Onde você está?": o robô chama uma vez, com o botão', async () => {
+  const phone = '44911110043';
+  await sim(phone, { text: 'oi', name: 'Leandro' });
+  const p = 'sim55' + phone;
+  assert.equal(bot.remindStalled(), 0, 'cedo demais');
+  // passaram 5 minutos sem resposta
+  db.prepare('UPDATE wa_sessions SET updated_at = updated_at - 5 * 60000 WHERE phone = ?').run(p);
+  db.prepare("UPDATE wa_messages SET at = at - 5 * 60000 WHERE phone = ?").run(p);
+  assert.equal(bot.remindStalled(), 1);
+  const last = db.prepare(`SELECT type, body FROM wa_messages WHERE phone = ? AND direction = 'out' ORDER BY at DESC, rowid DESC`).get(p) as any;
+  assert.equal(last.type, 'location_request');
+  assert.match(last.body, /Ainda quer a moto, Leandro\?/);
+  assert.match(last.body, /Rua Paraná, 500/);
+  assert.equal(bot.remindStalled(), 0, 'só uma vez');
+  // respondeu: segue normal
+  const out = await sim(phone, { ...ORIG, address: 'Praça Central' });
+  assert.match(bodies(out), /Embarque: \*?Praça Central/);
   await sim(phone, { text: 'cancelar' });
 });
 
