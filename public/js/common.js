@@ -434,6 +434,7 @@ window.addEventListener('beforeinstallprompt', e => {
 // iOS e navegadores sem o evento: mostra o botão com instruções manuais
 addEventListener('DOMContentLoaded', () => setTimeout(showInstallButton, 1500));
 window.addEventListener('appinstalled', () => {
+  trackOnce('instalado');
   _installPrompt = null;
   $('#install-btn')?.remove();
   toast('App instalado! Procure o ícone na tela inicial. 🏍️', 'ok');
@@ -473,34 +474,155 @@ function showInstallButton() {
 }
 
 async function promptInstall() {
+  trackOnce('instalar_toque');
   if (_installPrompt) {
     _installPrompt.prompt();
     const { outcome } = await _installPrompt.userChoice;
     _installPrompt = null;
+    trackOnce(outcome === 'accepted' ? 'convite_aceito' : 'convite_recusado');
     if (outcome === 'accepted') $('#install-btn')?.remove();
     return;
   }
-  // iOS (Safari) não oferece prompt automático
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  // iPhone/iPad: passo a passo visual (o iOS não tem convite automático)
+  if (iosDevice()) { showIosInstallGuide(); return; }
   openModal(`
     <h3>📲 Instalar a VAIRO</h3>
-    ${ios ? `
-      <p class="muted mb">No iPhone, use o Safari e siga:</p>
-      <div class="list-item"><div class="li-main"><div class="li-title">1. Toque em Compartilhar</div>
-        <div class="li-sub">O ícone do quadrado com a seta para cima, na barra de baixo.</div></div></div>
-      <div class="list-item"><div class="li-main"><div class="li-title">2. Toque em "Adicionar à Tela de Início"</div>
-        <div class="li-sub">Role a lista de opções até encontrar.</div></div></div>
-      <div class="list-item"><div class="li-main"><div class="li-title">3. Confirme em "Adicionar"</div>
-        <div class="li-sub">O ícone da VAIRO aparece junto dos seus apps.</div></div></div>`
-      : `
       <p class="muted mb">No Android (Chrome), siga:</p>
       <div class="list-item"><div class="li-main"><div class="li-title">1. Toque no menu ⋮</div>
         <div class="li-sub">Os três pontinhos no canto superior direito do navegador.</div></div></div>
       <div class="list-item"><div class="li-main"><div class="li-title">2. Toque em "Instalar app"</div>
         <div class="li-sub">Pode aparecer como "Adicionar à tela inicial".</div></div></div>
       <div class="list-item"><div class="li-main"><div class="li-title">3. Confirme</div>
-        <div class="li-sub">O app abre em tela cheia, igual a um aplicativo da loja.</div></div></div>`}
+        <div class="li-sub">O app abre em tela cheia, igual a um aplicativo da loja.</div></div></div>
   `);
+}
+
+/* ---------- funil anônimo (central → Instalações e cadastros) ----------
+   Cada evento sai no máximo uma vez por aparelho por dia. Não manda conta,
+   e-mail nem identificador: o servidor só soma 1 no dia. */
+function trackOnce(event) {
+  try {
+    const k = `vairo-m-${event}`, d = new Date().toISOString().slice(0, 10);
+    if (localStorage.getItem(k) === d) return;
+    localStorage.setItem(k, d);
+    fetch('/api/metrics', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ event }), keepalive: true,
+    }).catch(() => { });
+  } catch { /* sem localStorage: não conta */ }
+}
+// aberto pelo ícone da tela de início: é como o iPhone "conta" a instalação
+addEventListener('DOMContentLoaded', () => {
+  if (isStandalone()) {
+    trackOnce('app_aberto');
+    // o ícone abre na página inicial ou na de baixar: na 1ª tela da sessão,
+    // vai direto para a área que a pessoa usa (passageiro ou motorista)
+    const here = document.body?.dataset.area;
+    try {
+      if ((here === 'visao' || here === 'baixar') && !sessionStorage.getItem('vairo-launched')) {
+        const last = localStorage.getItem('vairo-area');
+        if (last === 'passageiro' || last === 'motorista') { sessionStorage.setItem('vairo-launched', '1'); location.replace(`/${last}`); return; }
+      }
+      sessionStorage.setItem('vairo-launched', '1');
+    } catch { /* ok */ }
+  }
+  // lembra a última área usada, para o ícone abrir direto nela
+  const area = document.body?.dataset.area;
+  if (area === 'passageiro' || area === 'motorista') {
+    try { localStorage.setItem('vairo-area', area); } catch { /* ok */ }
+  }
+});
+
+function iosDevice() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+/** Como instalar neste iPhone/iPad: depende do navegador e da versão do Safari. */
+function iosInstallMode() {
+  const ua = navigator.userAgent;
+  const ipad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (/Instagram|FBAN|FBAV|FB_IAB|TikTok|musical_ly|WhatsApp|Telegram|Kwai|Snapchat|LinkedInApp|Pinterest|Threads|Line\//i.test(ua)) return { kind: 'inapp', ipad };
+  if (/CriOS/.test(ua)) return { kind: 'chrome', ipad };
+  if (/FxiOS|EdgiOS|OPiOS|GSA\/|DuckDuckGo|YaBrowser/.test(ua)) return { kind: 'outro', ipad };
+  const v = Number((/Version\/(\d+)/.exec(ua) || [])[1] || 0);
+  return { kind: v >= 26 ? 'safari26' : 'safari', ipad, v };
+}
+
+const IOS_ICONS = {
+  share: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>',
+  add: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+  more: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+};
+
+/**
+ * Passo a passo de instalação no iPhone, em tela cheia, com uma seta
+ * apontando para onde fica o botão do navegador. Os botões do Safari ficam
+ * fora da página, então dá para tocar neles com o guia aberto.
+ */
+function showIosInstallGuide() {
+  if (document.getElementById('ios-guide')) return;
+  trackOnce('guia_iphone');
+  const m = iosInstallMode();
+  const link = `${location.origin}/baixar`;
+  const step = (n, ico, html) => `<li><span class="ig-n">${n}</span><span class="ig-ico">${ico}</span><span>${html}</span></li>`;
+  let steps = '', arrow = '', note = '';
+  if (m.kind === 'inapp' || m.kind === 'outro') {
+    steps = (m.kind === 'inapp'
+      ? step(1, IOS_ICONS.more, 'Toque nos <b>···</b> (ou no ícone de bússola) deste app e escolha <b>“Abrir no Safari”</b> / <b>“Abrir no navegador”</b>.')
+      : step(1, '📋', 'Toque em <b>Copiar o link</b> aqui embaixo.') + step(2, '🧭', 'Abra o <b>Safari</b> e cole o link na barra de endereço.'))
+      + step(m.kind === 'inapp' ? 2 : 3, IOS_ICONS.share, 'No Safari, toque em <b>Instalar o app</b> de novo: vamos mostrar os 3 toques que faltam.');
+    note = 'Dentro do Instagram, WhatsApp e outros apps o iPhone não deixa instalar.';
+  } else if (m.kind === 'chrome') {
+    steps = step(1, IOS_ICONS.share, 'Toque em <b>Compartilhar</b>, no <b>canto de cima à direita</b>, dentro da barra de endereço.')
+      + step(2, IOS_ICONS.add, 'Role e toque em <b>“Adicionar à Tela de Início”</b>. Se não aparecer, toque em <b>“Ver mais”</b>.')
+      + step(3, '✅', 'Toque em <b>“Adicionar”</b>, no canto de cima à direita.');
+    arrow = 'up-right';
+    note = 'Não achou? Abra este link no <b>Safari</b>: lá funciona sempre.';
+  } else if (m.kind === 'safari26') {
+    steps = step(1, IOS_ICONS.more, `Toque nos <b>···</b> ${m.ipad ? 'no canto de cima, ao lado do endereço' : 'no <b>canto de baixo à direita</b>'}.`)
+      + step(2, IOS_ICONS.share, 'Toque em <b>Compartilhar</b>.')
+      + step(3, IOS_ICONS.add, 'Toque em <b>“Adicionar à Tela de Início”</b>. Se não aparecer, toque em <b>“Ver mais”</b>.')
+      + step(4, '✅', 'Deixe <b>“Abrir como App Web”</b> ligado e toque em <b>“Adicionar”</b>.');
+    arrow = m.ipad ? 'up-right' : 'down-right';
+  } else {
+    steps = step(1, IOS_ICONS.share, `Toque em <b>Compartilhar</b> ${m.ipad ? 'no <b>canto de cima à direita</b>' : 'na <b>barra de baixo, no meio</b>'} (o quadrado com a seta para cima).`)
+      + step(2, IOS_ICONS.add, 'Role a lista e toque em <b>“Adicionar à Tela de Início”</b>.')
+      + step(3, '✅', 'Toque em <b>“Adicionar”</b>, no canto de cima à direita.');
+    arrow = m.ipad ? 'up-right' : 'down';
+    note = 'Não aparece a barra de baixo? Toque uma vez no rodapé da tela ou role um pouco para cima.';
+  }
+  const el = document.createElement('div');
+  el.id = 'ios-guide';
+  el.className = 'ios-guide';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'Como instalar no iPhone');
+  el.innerHTML = `
+    <div class="ig-card">
+      <button class="ig-close" type="button" aria-label="Fechar">✕</button>
+      <div class="ig-head"><img src="/img/apple-touch-icon.png?v=2" alt="" width="52" height="52">
+        <div><b>Instalar a VAIRO no ${m.ipad ? 'iPad' : 'iPhone'}</b><span>Grátis · leva menos de 1 minuto</span></div></div>
+      <ol class="ig-steps">${steps}</ol>
+      ${note ? `<p class="ig-note">${note}</p>` : ''}
+      <div class="ig-after"><b>Depois:</b> abra pelo ícone <b>VAIRO</b> na tela de início e entre na sua conta por lá
+        (o app instalado não usa o login do Safari). Permita as <b>notificações</b>: no iPhone elas só funcionam no app instalado.</div>
+      <div class="ig-actions">
+        ${m.kind === 'safari' || m.kind === 'safari26' ? '' : '<button class="btn btn-primary" type="button" data-copy>📋 Copiar o link</button>'}
+        <button class="btn btn-outline" type="button" data-close>Entendi</button>
+      </div>
+    </div>
+    ${arrow ? `<div class="ig-arrow ${arrow}" aria-hidden="true">${arrow.startsWith('up') ? '⬆' : '⬇'}</div>` : ''}`;
+  const close = () => el.remove();
+  el.querySelector('.ig-close').onclick = close;
+  el.querySelector('[data-close]').onclick = close;
+  el.addEventListener('click', e => { if (e.target === el) close(); });
+  const cp = el.querySelector('[data-copy]');
+  if (cp) cp.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); toast('Link copiado! Cole no Safari.', 'ok'); }
+    catch { toast(link); }
+  };
+  document.body.appendChild(el);
+  el.querySelector('[data-close]').focus();
 }
 
 /* ---------- barra de offline ---------- */

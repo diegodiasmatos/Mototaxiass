@@ -966,6 +966,21 @@ const MIGRATIONS: { version: number; sql: string; fkOff?: boolean }[] = [
     CREATE INDEX idx_referrals_referrer ON referrals(referrer_id, status);
     `,
   },
+  {
+    // Funil anônimo de instalação e cadastro: só contagens por dia, aparelho e
+    // navegador (nada que identifique a pessoa).
+    version: 18,
+    sql: `
+    CREATE TABLE app_metrics (
+      day       TEXT NOT NULL,            -- AAAA-MM-DD (horário de Brasília)
+      event     TEXT NOT NULL,
+      platform  TEXT NOT NULL,            -- iphone, android, computador, outro
+      browser   TEXT NOT NULL,            -- safari, chrome, samsung, app_embutido, outro…
+      n         INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, event, platform, browser)
+    );
+    `,
+  },
 ];
 
 const DEFAULT_SETTINGS: Record<string, string> = {

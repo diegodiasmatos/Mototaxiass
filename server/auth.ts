@@ -9,6 +9,7 @@ import { route, type Route, type SessionUser } from './router.ts';
 import { notify, notifyAdmins } from './notify.ts';
 import { recordLoginDevice } from './notify-events.ts';
 import { photoUrl, photoMaxBytes, setProfilePhotoFromDataUrl, removeProfilePhoto, afterPhotoChange, validatePhoto } from './photos.ts';
+import { bumpMetric } from './metrics.ts';
 
 /** Corpo com foto em data URL (base64 ≈ +37%) cabe no limite configurado. */
 const photoBodyLimit = () => Math.ceil(photoMaxBytes() * 1.4) + 64 * 1024;
@@ -49,49 +50,72 @@ async function loginUser(req: any, res: any, u: any): Promise<void> {
   json(res, 200, { ok: true, user: publicUser(u) });
 }
 
+
+/** Motivo curto do erro de cadastro, para o funil (sem dados da pessoa). */
+function signupErrorReason(e: any): string {
+  const m = String(e?.message || '');
+  if (e?.status === 429) return 'limite';
+  if (e?.status === 409) return 'email_existente';
+  if (e?.status === 415 || /foto|imagem/i.test(m)) return 'foto';
+  if (/senha/i.test(m) && /8/.test(m)) return 'senha_curta';
+  if (/e-mail inválido/i.test(m)) return 'email_invalido';
+  if (/CPF/.test(m)) return 'cpf_invalido';
+  if (/Termos/.test(m)) return 'termos';
+  if (e?.status === 400) return 'campos';
+  return 'outro';
+}
+
+async function registerAccount(req: any, res: any, ip: string) {
+  if (!rateLimit(`reg:${ip}`, 20, 10 * 60_000)) throw new ApiError(429, 'Muitas tentativas. Aguarde alguns minutos.');
+  const b = await readBody(req, photoBodyLimit());   // pode trazer a foto de perfil
+  const roleIn = b.role === 'driver' ? 'driver' : 'passenger';
+  const name = reqStr(b.name, 'nome', 120);
+  const phone = reqStr(b.phone, 'telefone', 25);
+  const password = reqStr(b.password, 'senha', 200);
+  if (password.length < 8) throw new ApiError(400, 'A senha deve ter pelo menos 8 caracteres.');
+  if (!isValidEmail(b.email)) throw new ApiError(400, 'E-mail inválido.');
+  if (b.cpf !== undefined && b.cpf !== '' && !isValidCpf(b.cpf)) throw new ApiError(400, 'CPF inválido.');
+  if (b.accept_terms !== true) {
+    throw new ApiError(400, 'Para criar a conta, leia e aceite os Termos de Uso e a Política de Privacidade.');
+  }
+
+  const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(b.email) as any;
+  if (exists) throw new ApiError(409, 'Já existe uma conta com este e-mail.');
+
+  // foto opcional: conferida ANTES de criar a conta
+  const photoIn = typeof b.photo === 'string' && b.photo ? b.photo : null;
+  if (photoIn) {
+    const m = /^data:(image\/[a-z]+);base64,([a-z0-9+/=\s]+)$/i.exec(photoIn);
+    if (!m) throw new ApiError(415, 'Formato não aceito. Envie uma foto JPG, PNG ou WebP.');
+    validatePhoto(Buffer.from(m[2], 'base64'), m[1].toLowerCase());
+  }
+
+  const uid = id('usr');
+  db.prepare(`INSERT INTO users (id, role, name, email, phone, cpf, password_hash, photo, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
+    .run(uid, roleIn, name, b.email, phone, b.cpf ? String(b.cpf).replace(/\D/g, '') : null,
+      hashPassword(password), now());
+  recordTermsAcceptance(uid);
+  const photo = photoIn ? setProfilePhotoFromDataUrl(uid, photoIn).url : null;
+
+  if (roleIn === 'passenger') notifyAdmins('new_passenger', 'Novo passageiro cadastrado', `${name} (${b.email})`);
+  try { recordLoginDevice(uid, String(req.headers['user-agent'] || '')); } catch { /* só registro */ }
+  notify(uid, 'welcome', 'Bem-vindo(a) à VAIRO!', roleIn === 'driver'
+    ? 'Complete seu cadastro de mototaxista para começar a receber corridas.'
+    : 'Peça sua primeira corrida: informe para onde vai e veja o preço antes de confirmar.');
+  const token = createSession(uid);
+  setSessionCookie(res, token);
+  bumpMetric(roleIn === 'driver' ? 'cadastro_ok_motorista' : 'cadastro_ok_passageiro', String(req.headers['user-agent'] || ''));
+  json(res, 201, { ok: true, user: { id: uid, role: roleIn, name, email: b.email, phone, photo } });
+}
+
 export const authRoutes: Route[] = [
 
   route('POST /api/auth/register', null, async ({ req, res, ip }) => {
-    if (!rateLimit(`reg:${ip}`, 20, 10 * 60_000)) throw new ApiError(429, 'Muitas tentativas. Aguarde alguns minutos.');
-    const b = await readBody(req, photoBodyLimit());   // pode trazer a foto de perfil
-    const roleIn = b.role === 'driver' ? 'driver' : 'passenger';
-    const name = reqStr(b.name, 'nome', 120);
-    const phone = reqStr(b.phone, 'telefone', 25);
-    const password = reqStr(b.password, 'senha', 200);
-    if (password.length < 8) throw new ApiError(400, 'A senha deve ter pelo menos 8 caracteres.');
-    if (!isValidEmail(b.email)) throw new ApiError(400, 'E-mail inválido.');
-    if (b.cpf !== undefined && b.cpf !== '' && !isValidCpf(b.cpf)) throw new ApiError(400, 'CPF inválido.');
-    if (b.accept_terms !== true) {
-      throw new ApiError(400, 'Para criar a conta, leia e aceite os Termos de Uso e a Política de Privacidade.');
-    }
-
-    const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(b.email) as any;
-    if (exists) throw new ApiError(409, 'Já existe uma conta com este e-mail.');
-
-    // foto opcional: conferida ANTES de criar a conta
-    const photoIn = typeof b.photo === 'string' && b.photo ? b.photo : null;
-    if (photoIn) {
-      const m = /^data:(image\/[a-z]+);base64,([a-z0-9+/=\s]+)$/i.exec(photoIn);
-      if (!m) throw new ApiError(415, 'Formato não aceito. Envie uma foto JPG, PNG ou WebP.');
-      validatePhoto(Buffer.from(m[2], 'base64'), m[1].toLowerCase());
-    }
-
-    const uid = id('usr');
-    db.prepare(`INSERT INTO users (id, role, name, email, phone, cpf, password_hash, photo, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
-      .run(uid, roleIn, name, b.email, phone, b.cpf ? String(b.cpf).replace(/\D/g, '') : null,
-        hashPassword(password), now());
-    recordTermsAcceptance(uid);
-    const photo = photoIn ? setProfilePhotoFromDataUrl(uid, photoIn).url : null;
-
-    if (roleIn === 'passenger') notifyAdmins('new_passenger', 'Novo passageiro cadastrado', `${name} (${b.email})`);
-    try { recordLoginDevice(uid, String(req.headers['user-agent'] || '')); } catch { /* só registro */ }
-    notify(uid, 'welcome', 'Bem-vindo(a) à VAIRO!', roleIn === 'driver'
-      ? 'Complete seu cadastro de mototaxista para começar a receber corridas.'
-      : 'Peça sua primeira corrida: informe para onde vai e veja o preço antes de confirmar.');
-    const token = createSession(uid);
-    setSessionCookie(res, token);
-    json(res, 201, { ok: true, user: { id: uid, role: roleIn, name, email: b.email, phone, photo } });
+    // conta o resultado do cadastro no funil anônimo (central → Instalações)
+    const ua = String(req.headers['user-agent'] || '');
+    try { await registerAccount(req, res, ip); }
+    catch (e: any) { bumpMetric(`cadastro_erro_${signupErrorReason(e)}`, ua); throw e; }
   }),
 
   /**

@@ -13,6 +13,10 @@
   <link rel="icon" href="/img/icon.svg?v=2" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png?v=2">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VAIRO">
   <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
   <script>try{if(localStorage.getItem('vairo-theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
@@ -95,11 +99,19 @@
       <li><b>Escolha “Adicionar página a”</b> e depois <b>“Tela inicial”</b>.</li>
       <li><b>Confirme em “Adicionar”.</b> O ícone da VAIRO aparece na tela inicial.</li>
     </ol>
-    <ol class="dl-steps" data-pane="iphone" hidden>
-      <li><b>Abra este link no Safari.</b> No iPhone, só o Safari instala apps de sites.</li>
-      <li><b>Toque em Compartilhar</b> (o quadrado com a seta para cima, na barra de baixo).</li>
-      <li><b>Toque em “Adicionar à Tela de Início”</b> e depois em <b>“Adicionar”</b>.</li>
-    </ol>
+    <div class="dl-steps-wrap" data-pane="iphone" hidden>
+      <ol class="dl-steps">
+        <li><b>Abra este link no Safari</b> (ou no Chrome). Dentro do Instagram ou do WhatsApp não instala: toque nos
+          <b>···</b> e em <b>“Abrir no Safari”</b>.</li>
+        <li><b>Toque em Compartilhar</b> <span class="dl-ico" aria-hidden="true">⬆️</span> — o quadrado com a seta para cima,
+          na barra de baixo. <b>No iOS 26</b> ele fica dentro dos <b>···</b> no canto de baixo à direita.</li>
+        <li><b>Toque em “Adicionar à Tela de Início”</b> (se não aparecer, role ou toque em <b>“Ver mais”</b>) e depois em
+          <b>“Adicionar”</b>.</li>
+      </ol>
+      <button class="hero-btn primary dl-guide-btn" type="button" id="dl-ios-guide">👆 Me mostre onde tocar</button>
+      <p class="dl-tip">No iPhone, as <b>notificações</b> só funcionam no app instalado. Abra pelo ícone <b>VAIRO</b> e entre
+        na sua conta por lá: o app instalado não usa o login do Safari.</p>
+    </div>
     <p class="dl-tip">Depois de instalado, abra pelo ícone da VAIRO. Na primeira vez, permita as <b>notificações</b> e a
       <b>localização</b>: é assim que você é avisado quando a moto chega e que o mototaxista encontra você.</p>
   </section>
