@@ -13,12 +13,13 @@
   const androidOther = isAndroid && !isSamsung && /MiuiBrowser|XiaoMi|UCBrowser|OPR\/|Opera|HeyTapBrowser|OppoBrowser|VivoBrowser|HuaweiBrowser|YaBrowser|DuckDuckGo|Firefox/i.test(ua);
 
   $('#dl-logo').innerHTML = LOGO_MARK;
+  trackOnce('baixar_visita');
 
   // ----- abas do passo a passo (abre a do aparelho de quem está vendo) -----
   const tabs = $$('.dl-tabs [data-tab]');
   const pick = id => {
     tabs.forEach(t => { const on = t.dataset.tab === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', String(on)); });
-    $$('.dl-steps').forEach(p => { p.hidden = p.dataset.pane !== id; });
+    $$('.dl-how [data-pane]').forEach(p => { p.hidden = p.dataset.pane !== id; });
   };
   tabs.forEach(t => { t.onclick = () => pick(t.dataset.tab); });
   pick(isIOS ? 'iphone' : isSamsung ? 'samsung' : 'android');
@@ -27,12 +28,13 @@
 
   // ----- já instalado / dentro de outro app -----
   if (isStandalone()) showInstalled();
-  if (!inApp && (iosOther || androidOther)) {
+  // Chrome do iPhone instala (iOS 16.4+): não precisa de alerta, o guia mostra o caminho
+  if (!inApp && ((iosOther && !/CriOS/.test(ua)) || androidOther)) {
     const box = $('#dl-inapp');
     box.hidden = false;
     box.querySelector('b').textContent = iosOther ? 'No iPhone, instale pelo Safari' : 'Para instalar, abra no Chrome';
     box.querySelector('p').innerHTML = iosOther
-      ? 'Copie o link e abra no <b>Safari</b>. (No Chrome do iPhone também dá: toque em <b>Compartilhar ⬆️</b> na barra de endereço e em <b>“Adicionar à Tela de Início”</b>.)'
+      ? 'Este navegador não instala apps de site no iPhone. Copie o link e abra no <b>Safari</b> (ou no <b>Chrome</b>).'
       : 'Este navegador não instala apps de site. Abra este link no <b>Google Chrome</b> e toque em <b>“Instalar o app”</b>.';
     if (androidOther) {
       const a = $('#dl-open-chrome');
@@ -51,12 +53,16 @@
 
   // ----- botão principal -----
   $('#dl-install').onclick = async () => {
+    trackOnce('instalar_toque');
+    // iPhone: guia visual com seta para o botão do navegador (inclui Instagram/WhatsApp e Chrome)
+    if (isIOS) { showIosInstallGuide(); return; }
     if (inApp) { $('#dl-inapp').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (typeof _installPrompt !== 'undefined' && _installPrompt) {
       const ev = _installPrompt;
       ev.prompt();
       const { outcome } = await ev.userChoice;
       _installPrompt = null;
+      trackOnce(outcome === 'accepted' ? 'convite_aceito' : 'convite_recusado');
       if (outcome === 'accepted') showInstalled();
       return;
     }
@@ -67,6 +73,7 @@
     setTimeout(() => how.classList.remove('flash'), 1600);
   };
   window.addEventListener('appinstalled', showInstalled);
+  $('#dl-ios-guide').onclick = () => showIosInstallGuide();
 
   // ----- compartilhar -----
   const msg = 'Instale a VAIRO, corridas de moto em Assis Chateaubriand com preço na hora:';

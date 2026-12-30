@@ -75,7 +75,7 @@ const SECTIONS = {
   rides: secRides, finance: secFinance, issues: secIssues,
   payments: secPayments, maps: secMaps, settings: secSettings,
   audit: secAudit, support: secSupport, privacy: secPrivacy, announcements: secAnnouncements,
-  whatsapp: secWhatsapp, coupons: secCoupons,
+  whatsapp: secWhatsapp, coupons: secCoupons, installs: secInstalls,
 };
 
 function go(sec) {
@@ -2404,4 +2404,70 @@ async function waDriverDiag() {
         : `Por ${how} para +${r.phone}. Motivo da Meta: ${r.error || 'desconhecido'}`, 'Ok');
     waDriverDiag(); waDriverCalls();
   }).catch(() => { }));
+}
+
+/* ============ instalações e cadastros (funil anônimo) ============ */
+async function secInstalls(days = 30) {
+  const f = await api(`/api/admin/install-funnel?days=${days}`);
+  const t = f.totals || {};
+  const n = k => t[k] || 0;
+  const PLAT = { iphone: '🍎 iPhone', ipad: '🍎 iPad', android: '🤖 Android', computador: '💻 Computador', outro: 'Outro' };
+  const BROW = { safari: 'Safari', chrome: 'Chrome', samsung: 'Samsung', firefox: 'Firefox', edge: 'Edge', app_embutido: 'Dentro de app (Instagram/WhatsApp…)', outro: 'Outro' };
+  const split = (ev, kind) => {
+    const o = (kind === 'p' ? f.by_platform : f.by_browser)[ev] || {};
+    const names = kind === 'p' ? PLAT : BROW;
+    const parts = Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${names[k] || escapeHtml(k)}: <b>${v}</b>`);
+    return parts.length ? parts.join(' · ') : '—';
+  };
+  const signupOk = n('cadastro_ok_passageiro') + n('cadastro_ok_motorista');
+  const steps = [
+    ['baixar_visita', 'Abriram a página de baixar'],
+    ['instalar_toque', 'Tocaram em “Instalar o app”'],
+    ['guia_iphone', 'Viram o passo a passo do iPhone'],
+    ['convite_aceito', 'Aceitaram instalar (Android)'],
+    ['instalado', 'Instalação confirmada (Android)'],
+    ['app_aberto', 'Abriram pelo ícone (aparelhos/dia)'],
+    ['cadastro_tela', 'Abriram o formulário de cadastro'],
+  ];
+  const ERR = {
+    senha_curta: 'Senha com menos de 8 caracteres', email_invalido: 'E-mail inválido', cpf_invalido: 'CPF inválido',
+    termos: 'Não marcou os Termos', email_existente: 'E-mail já cadastrado', foto: 'Foto recusada',
+    limite: 'Muitas tentativas', campos: 'Campo obrigatório vazio', outro: 'Outro erro',
+  };
+  const errs = Object.keys(t).filter(k => k.startsWith('cadastro_erro_')).map(k => [k.slice(14), t[k]]).sort((a, b) => b[1] - a[1]);
+  const acc = f.accounts || {};
+  main().innerHTML = `
+    <h2 class="mb">📲 Instalações e cadastros</h2>
+    <div class="card">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+        <div><b>${acc.passenger?.total ?? 0}</b><div class="muted small">passageiros com conta (${acc.passenger?.recent ?? 0} nos últimos ${f.days} dias)</div></div>
+        <div><b>${acc.driver?.total ?? 0}</b><div class="muted small">mototaxistas com conta (${acc.driver?.recent ?? 0} nos últimos ${f.days} dias)</div></div>
+        <div><b>${f.approved_drivers ?? '—'}</b><div class="muted small">mototaxistas aprovados</div></div>
+      </div>
+      <div class="mt" style="display:flex;gap:6px;flex-wrap:wrap">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === f.days ? 'btn-primary' : 'btn-outline'}" style="width:auto" type="button" data-days="${d}">${d} dias</button>`).join('')}
+      </div>
+    </div>
+    <div class="card">
+      <h3>Funil dos últimos ${f.days} dias</h3>
+      ${f.first_day ? `<p class="muted small">Contagem começou em ${escapeHtml(f.first_day.split('-').reverse().join('/'))}. Cada aparelho conta no máximo 1 vez por dia em cada etapa. Anônimo: não identifica ninguém.</p>`
+        : '<p class="muted small">Ainda não há dados: a contagem começa agora, com esta versão no ar.</p>'}
+      <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Etapa</th><th>Total</th><th>Por aparelho</th></tr></thead><tbody>
+        ${steps.map(([k, label]) => `<tr><td>${label}</td><td><b>${n(k)}</b></td><td class="small">${split(k, 'p')}</td></tr>`).join('')}
+        <tr><td><b>Contas criadas</b></td><td><b>${signupOk}</b></td><td class="small">Passageiros: <b>${n('cadastro_ok_passageiro')}</b> · Mototaxistas: <b>${n('cadastro_ok_motorista')}</b></td></tr>
+      </tbody></table></div>
+      <p class="muted small mt">No iPhone o navegador não avisa quando instala: a instalação aparece em “Abriram pelo ícone”.</p>
+    </div>
+    <div class="card">
+      <h3>Navegador de quem abriu a página de baixar</h3>
+      <p class="small">${split('baixar_visita', 'b')}</p>
+      <p class="muted small">“Dentro de app” é quem abriu o link pelo Instagram, WhatsApp etc. Lá não dá para instalar: a página ensina a abrir no navegador.</p>
+    </div>
+    <div class="card">
+      <h3>Por que o cadastro deu erro</h3>
+      ${errs.length ? `<div style="overflow-x:auto"><table class="tbl"><tbody>
+        ${errs.map(([k, v]) => `<tr><td>${ERR[k] || escapeHtml(k)}</td><td><b>${v}</b></td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted small">Nenhum erro de cadastro no período.</p>'}
+    </div>`;
+  $$('[data-days]', main()).forEach(b => { b.onclick = () => secInstalls(Number(b.dataset.days)); });
 }

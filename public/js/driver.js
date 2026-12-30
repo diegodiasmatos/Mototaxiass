@@ -37,7 +37,7 @@ async function init() {
 /* ================= autenticação ================= */
 function bindAuth() {
   $('#tab-login').onclick = () => authTab(true);
-  $('#tab-register').onclick = () => authTab(false);
+  $('#tab-register').onclick = () => { trackOnce('cadastro_tela'); authTab(false); };
   bindForgotPassword();
   $('#form-login').onsubmit = async e => {
     e.preventDefault();

@@ -13,6 +13,7 @@ import { authRoutes, userFromToken } from './auth.ts';
 import { rideRoutes, startAutoConfirmSweeper, startRideDeadlineSweeper } from './rides.ts';
 import { driverRoutes } from './drivers.ts';
 import { adminRoutes } from './admin.ts';
+import { metricsRoutes } from './metrics.ts';
 import { integrationRoutes } from './integrations.ts';
 import { accountRoutes, assetLinks } from './account.ts';
 import { notificationRoutes } from './notification-routes.ts';
@@ -190,7 +191,7 @@ function bootstrapAdmin(): void {
 }
 
 const ALL_ROUTES: Route[] = [
-  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes, ...whatsappRoutes, ...couponRoutes, ...referralRoutes,
+  ...authRoutes, ...accountRoutes, ...notificationRoutes, ...locationRoutes, ...walletRoutes, ...photoRoutes, ...rideRoutes, ...driverRoutes, ...adminRoutes, ...integrationRoutes, ...empresasRoutes, ...whatsappRoutes, ...couponRoutes, ...referralRoutes, ...metricsRoutes,
 ];
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {

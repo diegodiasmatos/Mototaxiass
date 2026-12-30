@@ -1107,3 +1107,44 @@ details.rules li { margin-bottom: 6px; }
 .vb-x { flex: none; font-size: 1.3rem; line-height: 1; color: var(--muted); padding: 0 2px; }
 @keyframes vbin { from { opacity: 0; transform: translateY(-12px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .vbanner { animation: none; } }
+
+/* ===== guia de instalação no iPhone (tela cheia, com seta para o botão do Safari) ===== */
+.ios-guide {
+  position: fixed; inset: 0; z-index: 1200; background: rgba(0, 0, 0, .78);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom));
+  overflow-y: auto; -webkit-overflow-scrolling: touch; animation: igIn .2s ease-out;
+}
+@keyframes igIn { from { opacity: 0; } to { opacity: 1; } }
+.ig-card {
+  position: relative; width: 100%; max-width: 440px; background: var(--card); color: var(--text);
+  border: 1px solid var(--line, rgba(255, 255, 255, .1)); border-radius: 22px; padding: 18px 16px 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+}
+.ig-close { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 50%;
+  border: 0; background: rgba(127, 127, 127, .18); color: var(--text); font-size: 1rem; }
+.ig-head { display: flex; gap: 12px; align-items: center; margin: 0 44px 12px 0; }
+.ig-head img { border-radius: 12px; flex: none; }
+.ig-head b { display: block; font-size: 1.1rem; }
+.ig-head span { color: var(--text-2); font-size: .85rem; }
+.ig-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ig-steps li { display: flex; gap: 10px; align-items: center; background: rgba(127, 127, 127, .1);
+  border-radius: 14px; padding: 10px 12px; font-size: .95rem; line-height: 1.35; }
+.ig-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #101014;
+  font-weight: 800; display: grid; place-items: center; font-size: .85rem; }
+.ig-ico { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+  background: #fff; color: #0a84ff; font-size: 1.1rem; }
+.ig-note { margin: 10px 2px 0; color: var(--text-2); font-size: .82rem; }
+.ig-after { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--amber-soft, rgba(255, 182, 46, .12));
+  font-size: .82rem; line-height: 1.4; color: var(--text-2); }
+.ig-actions { display: grid; gap: 8px; margin-top: 14px; }
+.ig-arrow { position: fixed; font-size: 2.6rem; line-height: 1; color: var(--accent);
+  text-shadow: 0 0 18px rgba(220, 243, 2, .6); pointer-events: none; }
+.ig-arrow.down { left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); animation: igDown 1s ease-in-out infinite; }
+.ig-arrow.down-right { right: 18px; bottom: calc(8px + env(safe-area-inset-bottom)); animation: igDown 1s ease-in-out infinite; }
+.ig-arrow.up-right { right: 18px; top: calc(4px + env(safe-area-inset-top)); animation: igUp 1s ease-in-out infinite; }
+.ios-guide:has(.ig-arrow.up-right) { padding-top: calc(56px + env(safe-area-inset-top)); }
+@keyframes igDown { 0%, 100% { translate: 0 0; } 50% { translate: 0 10px; } }
+@keyframes igUp { 0%, 100% { translate: 0 0; } 50% { translate: 0 -10px; } }
+@media (prefers-reduced-motion: reduce) { .ios-guide, .ig-arrow { animation: none !important; } }
+.dl-guide-btn { margin: 12px 0 4px; width: 100%; justify-content: center; }
