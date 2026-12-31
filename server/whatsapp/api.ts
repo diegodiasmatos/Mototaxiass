@@ -25,6 +25,7 @@ export const WA_DEFAULTS: Record<string, string> = {
   wa_driver_fallback_s: '45',         // sem aceite no app depois disso, chama pelo WhatsApp (sem ninguém online: na hora)
   wa_driver_max: '10',                // quantos mototaxistas chamar por corrida
   wa_driver_radius_km: '30',          // só chama quem está (última posição) até esta distância do embarque
+  wa_reminder_min: '4',               // cliente parado no meio do pedido: chama 1 vez depois disso (0 = nunca)
   wa_driver_template: 'nova_corrida_vairo', // modelo aprovado na Meta (para quem não falou com a VAIRO nas últimas 24 h)
   wa_template_lang: 'pt_BR',
   wa_support_phone: '4488285423',     // atendimento humano: o robô passa este número quando o cliente não consegue pedir
